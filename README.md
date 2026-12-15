@@ -43,8 +43,56 @@ oc -n easytrade get route easytrade -o jsonpath='{.spec.host}'
 Open that address and log in as `james_norton` / `pass_james_123`. Give it a few minutes
 after install. Until every service is up, some pages may show errors or no data.
 
-The database has no persistent volume (the same as upstream), so trades and new users are
-lost when the `db` pod restarts. The seed data comes back each time.
+By default the database has no persistent volume (the same as upstream), so trades and new
+users are lost when the database pod restarts. The seed data comes back each time. To keep
+it, see [Keep the database across restarts](#keep-the-database-across-restarts).
+
+### Keep the database across restarts
+
+[`values-postgres-persistence.yaml`](helm/easytrade/values-postgres-persistence.yaml) puts
+Postgres' data on a 10 GiB PersistentVolume from the cluster's default storage class. To
+use a different class or size, edit `storageClassName` and `size` in that file.
+
+**On a new install,** add it after the s390x values file:
+
+```bash
+helm install easytrade ./helm/easytrade -n easytrade \
+  -f ./helm/easytrade/values-openshift-s390x.yaml \
+  -f ./helm/easytrade/values-postgres-persistence.yaml
+```
+
+**On an existing install,** Kubernetes won't add a volume to the database's StatefulSet in
+place, so delete the StatefulSet first and let Helm recreate it. Whatever is in the database
+now is lost; it would have been lost at the next restart anyway.
+
+```bash
+oc -n easytrade delete statefulset easytrade-db-postgres
+
+helm upgrade easytrade ./helm/easytrade -n easytrade \
+  -f ./helm/easytrade/values-openshift-s390x.yaml \
+  -f ./helm/easytrade/values-postgres-persistence.yaml
+
+oc -n easytrade rollout status statefulset/easytrade-db-postgres
+```
+
+Pass the same `-f` files and `--set` flags you used before, plus the new file. If you turned
+on fraud detection with `--set broker-service.env.ENABLE_FRAUD_DETECTION=true`, add it again
+or the upgrade turns it off.
+
+Afterwards:
+
+- `oc -n easytrade get pvc` shows `data-easytrade-db-postgres-0` as `Bound`.
+- The new database gets freshly seeded, and accounts get new IDs. Log out of EasyTrade and
+  back in, or the browser keeps using the old account ID.
+- db-adapter may restart once while the database is away. It reconnects on its own.
+
+From then on the seed scripts run only the first time, so restarts keep your data. The
+volume also survives `helm uninstall`. To start again from a clean database, delete it after
+uninstalling: `oc -n easytrade delete pvc data-easytrade-db-postgres-0`.
+
+The file runs Postgres as its own user (uid 70) and keeps the data in a subdirectory. Without
+that, Postgres crashes on NFS storage with `chown: /var/lib/postgresql/data: Operation not
+permitted`, because NFS usually won't let root change file ownership.
 
 If your cluster has x86 compute nodes as well as s390x, add
 `-f ./helm/easytrade/values-openshift-mixed-arch.yaml` after the s390x values file. That

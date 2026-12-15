@@ -1,0 +1,26 @@
+# Keep the Postgres data on a PersistentVolume, so trades and new users survive a
+# restart of the db-postgres pod. Add it after the other values files:
+#
+#   helm install easytrade ./helm/easytrade -n easytrade \
+#     -f ./helm/easytrade/values-openshift-s390x.yaml \
+#     -f ./helm/easytrade/values-postgres-persistence.yaml
+#
+# Adding it to an existing install takes one extra step; see "Keep the database
+# across restarts" in the top-level README.
+
+db-postgres:
+  persistence:
+    enabled: true
+    mountPath: /var/lib/postgresql/data
+    size: 10Gi
+    # Uses the cluster's default storage class. To pick one:
+    # storageClassName: my-storage-class
+  # Many storage backends (NFS in particular) don't let root change ownership of
+  # the volume, which the Postgres image's entrypoint does when it starts as root.
+  # Running as the image's own postgres user (uid 70), with the data in a
+  # subdirectory that initdb creates, works on those and on block storage alike.
+  securityContext:
+    runAsUser: 70
+    runAsGroup: 70
+  env:
+    PGDATA: /var/lib/postgresql/data/pgdata
