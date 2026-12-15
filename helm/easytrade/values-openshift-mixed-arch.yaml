@@ -1,0 +1,101 @@
+# Overrides for running EasyTrade on a mixed-architecture OpenShift cluster: one with
+# both IBM Z / LinuxONE (s390x) and x86 (amd64) compute nodes.
+#
+# Layer it on top of the s390x values file; the later file wins:
+#
+#   helm install easytrade ./helm/easytrade -n easytrade \
+#     -f ./helm/easytrade/values-openshift-s390x.yaml \
+#     -f ./helm/easytrade/values-openshift-mixed-arch.yaml
+#
+# The data and trading tier runs on s390x, next to the Triton fraud model:
+#   db-postgres, db-adapter, broker-service, offer-service
+# Everything else runs on amd64 from Dynatrace's upstream images.
+#
+# Every image here is built for one architecture, so every service needs a
+# nodeSelector: an amd64 image scheduled on an s390x node (or the reverse) fails with
+# "exec format error". To move a service, change both its nodeSelector and its image.
+# See docs/openshift-s390x.md#mixed-architecture-clusters.
+
+# ---- s390x: images from values-openshift-s390x.yaml ----
+
+db-postgres:
+  nodeSelector:
+    kubernetes.io/arch: s390x
+
+db-adapter:
+  nodeSelector:
+    kubernetes.io/arch: s390x
+
+broker-service:
+  nodeSelector:
+    kubernetes.io/arch: s390x
+
+# On s390x for its image rather than its role: upstream's 2.4.0 offer-service returns
+# HTTP 500 to background-service's partner aggregators for an empty product filter.
+# The quay.io image has the fix.
+offer-service:
+  nodeSelector:
+    kubernetes.io/arch: s390x
+
+# ---- amd64: Dynatrace's upstream images ----
+# 2.4.0 is the upstream release this branch is based on, so the gRPC contracts match
+# the s390x services above.
+
+background-service:
+  image:
+    repository: europe-docker.pkg.dev/dynatrace-demoability/docker/easytrade/background-service
+    tag: "2.4.0"
+  nodeSelector:
+    kubernetes.io/arch: amd64
+
+credit-card-order-service:
+  image:
+    repository: europe-docker.pkg.dev/dynatrace-demoability/docker/easytrade/credit-card-order-service
+    tag: "2.4.0"
+  nodeSelector:
+    kubernetes.io/arch: amd64
+
+feature-flag-service:
+  image:
+    repository: europe-docker.pkg.dev/dynatrace-demoability/docker/easytrade/feature-flag-service
+    tag: "2.4.0"
+  nodeSelector:
+    kubernetes.io/arch: amd64
+
+frontend:
+  image:
+    repository: europe-docker.pkg.dev/dynatrace-demoability/docker/easytrade/frontend
+    tag: "2.4.0"
+  nodeSelector:
+    kubernetes.io/arch: amd64
+
+pricing-service:
+  image:
+    repository: europe-docker.pkg.dev/dynatrace-demoability/docker/easytrade/pricing-service
+    tag: "2.4.0"
+  nodeSelector:
+    kubernetes.io/arch: amd64
+
+reverse-proxy:
+  image:
+    repository: europe-docker.pkg.dev/dynatrace-demoability/docker/easytrade/reverse-proxy
+    tag: "2.4.0"
+  nodeSelector:
+    kubernetes.io/arch: amd64
+
+user-service:
+  image:
+    repository: europe-docker.pkg.dev/dynatrace-demoability/docker/easytrade/user-service
+    tag: "2.4.0"
+  nodeSelector:
+    kubernetes.io/arch: amd64
+
+# On amd64, loadgen can use upstream's Chromium image, so it's on here. It drives a
+# real browser through the UI; set enabled: false to save the CPU.
+loadgen:
+  enabled: true
+  image:
+    repository: europe-docker.pkg.dev/dynatrace-demoability/docker/easytrade/loadgen
+    tag: "2.4.0"
+  nodeSelector:
+    kubernetes.io/arch: amd64

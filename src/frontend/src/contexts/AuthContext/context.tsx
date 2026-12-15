@@ -6,7 +6,6 @@ const AuthContext = createContext<IAuthContext | null>(null)
 
 export function AuthProvider({
     loginHandler,
-    logoutHandler,
     initialId,
     children,
     storeHandler = sessionStore,
@@ -21,15 +20,11 @@ export function AuthProvider({
         return { id, error }
     }
 
-    async function logout(userId: string) {
-        const { message, error } = await logoutHandler(userId)
-        if (message !== undefined) {
-            setUserId(null)
-        }
-        return { message, error }
+    function logout() {
+        setUserId(null)
     }
 
-    async function defaultLogin(userId: string) {
+    function defaultLogin(userId: string) {
         setUserId(userId)
     }
 

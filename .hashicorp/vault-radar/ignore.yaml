@@ -1,0 +1,12 @@
+# Block Secrets (IBM Vault Radar) exclusions. Everything here is public demo data
+# from the open-source Dynatrace/easytrade repository, not a live credential.
+# Single fake values in files we can comment are marked inline with HashiCorpIgnore
+# instead (helm/easytrade/values.yaml, src/db/mssql/debug/_sqlcmd.sh).
+- paths:
+    # Logins for the fake demo users the load generator signs in as. JSON has no
+    # comments, so it can't carry an inline marker.
+    - "src/loadgen/resources/users.json"
+    # Upstream history only: older upstream commits put the demo database password in
+    # these files. The current versions hold no literal password.
+    - "src/db/debug/_sqlcmd.sh"
+    - "helm/easytrade/templates/connection-strings-secrets.yaml"

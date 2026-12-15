@@ -1,23 +1,29 @@
-FROM eclipse-temurin:21.0.6_7-jdk AS build
+FROM golang:1.26.10-alpine3.24@sha256:a2012b4a1d1f9f7e9f44e0d39b805a901e856b1dd80b4e6ee4338db547050308 AS build
 
+RUN apk add --no-cache gcc libc-dev git
+
+WORKDIR /build
+
+COPY ["go.mod", "go.sum", "./"]
+
+RUN go mod download \
+    && go mod verify
+
+COPY [".", "."]
+
+RUN go test ./... \
+    && go build -ldflags '-linkmode=external' -o feature-flag-service .
+
+FROM alpine:3.24.1@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+
+RUN apk upgrade --no-cache \
+    && addgroup -S -g 10001 easytrade \
+    && adduser -S -D -H -h /nonexistent -s /sbin/nologin -u 10001 -G easytrade easytrade
 WORKDIR /app
-# make gradlew download gradle files before copying source files to use caching
-COPY ["build.gradle", "settings.gradle", "gradlew", "./"]
-COPY ["gradle", "gradle"]
-RUN ./gradlew --version
+USER 10001:10001
 
-COPY ["src", "./src"]
+ENV GIN_MODE=release
 
-# RUN ./gradlew test
-RUN ./gradlew bootJar
+COPY --from=build ["/build/feature-flag-service", "."]
 
-FROM eclipse-temurin:21.0.5_11-jre
-
-RUN groupadd --system --gid 3369 spring \
-    && useradd --system --gid spring --create-home --uid 3369 spring
-USER spring:spring
-WORKDIR /home/spring
-
-COPY --from=build --chown=spring:spring ["/app/build/libs/*.jar", "app.jar"]
-
-CMD ["java", "-jar", "app.jar"]
+CMD ["./feature-flag-service"]

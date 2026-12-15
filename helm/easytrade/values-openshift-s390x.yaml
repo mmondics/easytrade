@@ -1,0 +1,88 @@
+# Overrides for running EasyTrade on OpenShift on IBM Z / LinuxONE (s390x).
+#
+#   helm install easytrade ./helm/easytrade -n easytrade \
+#     -f ./helm/easytrade/values-openshift-s390x.yaml
+#
+# See docs/openshift-s390x.md for building the images and the OpenShift
+# permissions this needs.
+
+global:
+  image:
+    # Prebuilt s390x images are on quay.io as quay.io/mmondics/easytrade-<service>,
+    # set per service below. To use your own images instead, clear the
+    # per-service repositories and set baseRepository; the chart then pulls
+    # <baseRepository>/<service>:<tag>, e.g. from the OpenShift internal registry:
+    # image-registry.openshift-image-registry.svc:5000/<namespace>
+    tag: 2.0-s390x
+  database:
+    # MSSQL has no s390x image. Postgres runs natively on s390x.
+    type: postgres
+
+db-mssql:
+  enabled: false
+
+db-postgres:
+  enabled: true
+  image:
+    repository: quay.io/mmondics/easytrade-db-postgres
+
+db-adapter:
+  image:
+    repository: quay.io/mmondics/easytrade-db-adapter
+
+background-service:
+  image:
+    repository: quay.io/mmondics/easytrade-background-service
+
+broker-service:
+  image:
+    repository: quay.io/mmondics/easytrade-broker-service
+    # Built with the fraud detection client (src/broker-service/.../FraudDetection).
+    tag: 2.0-s390x-fraud
+  # Fraud detection with the IBM Z / LinuxONE on-chip AI accelerator. Each quick buy and
+  # sell is scored by a model on an NVIDIA Triton Inference Server; the score is logged,
+  # never used to block a trade. Turn it on once Triton is deployed and ready
+  # (see fraud-detection/README.md).
+  env:
+    ENABLE_FRAUD_DETECTION: "false"
+    # Triton service in the same namespace. "fraud_ensemble" scales the raw features on
+    # the server; to scale them here and call "fraud_model" directly, set
+    # FRAUD_PREPROCESSING to "broker" and use .../v2/models/fraud_model/versions/1/infer.
+    TRITON_FRAUD_URL: "http://svc-triton-accelerated:8000/v2/models/fraud_ensemble/infer"
+    FRAUD_PREPROCESSING: "triton"
+
+credit-card-order-service:
+  image:
+    repository: quay.io/mmondics/easytrade-credit-card-order-service
+
+feature-flag-service:
+  image:
+    repository: quay.io/mmondics/easytrade-feature-flag-service
+
+frontend:
+  image:
+    repository: quay.io/mmondics/easytrade-frontend
+
+offer-service:
+  image:
+    repository: quay.io/mmondics/easytrade-offer-service
+
+pricing-service:
+  image:
+    repository: quay.io/mmondics/easytrade-pricing-service
+
+reverse-proxy:
+  image:
+    repository: quay.io/mmondics/easytrade-reverse-proxy
+
+user-service:
+  image:
+    repository: quay.io/mmondics/easytrade-user-service
+
+# loadgen drives a headless browser through the UI. Chromium isn't packaged for
+# s390x, so its image uses Firefox ESR instead; it's off by default.
+# background-service still generates synthetic trading traffic without it.
+loadgen:
+  enabled: false
+  image:
+    repository: quay.io/mmondics/easytrade-loadgen

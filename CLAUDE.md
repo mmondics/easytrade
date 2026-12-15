@@ -1,0 +1,153 @@
+<!-- SYNC NOTICE. This file is the primary context source for Claude Code.
+     Rules files live in .claude/rules/ — load automatically when editing matching files.
+     .github/copilot-instructions.md holds the Dynatrace/DQL guidance for Copilot. -->
+
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Detailed per-language conventions live in `.claude/rules/`.
+
+## What is EasyTrade
+
+Fake stock-broking demo application for Dynatrace showcases. 12 microservices communicate over REST (mostly JSON; some services also accept XML). All traffic routes through an nginx reverse proxy (`reverse-proxy`) on port 80.
+
+State lives in one `db` service. `db-adapter` is the only component that holds a database connection — every other service reaches it over gRPC on port `50051` using the shared contracts in `src/proto/` (see `src/proto/ADAPTER_SERVICES.md`). The backend is chosen with `DB_TYPE`/`DB_URL` in `.env`: **MSSQL by default**, Postgres supported as an alternate.
+
+## Tech stacks
+
+| Stack | Services |
+|---|---|
+| Java 21 / Spring Boot / Gradle | `credit-card-order-service` |
+| Go + Go Modules | `background-service`, `db-adapter`, `pricing-service`, `user-service`, `feature-flag-service` |
+| TypeScript / Node.js / npm | `frontend` (React + Vite), `loadgen`, `offer-service` (Express) |
+| C# / .NET 10 | `broker-service` |
+| Config only | `reverse-proxy` (nginx), `db` (MSSQL and Postgres) |
+
+Key roles:
+- `pricing-service`: read-only REST price API (Gin); reads prices from `db-adapter` over gRPC
+- `background-service`: consolidates four former services into one Go binary — see `src/background-service/README.md`. Sub-components: synthetic traffic generation, pricing candle generation + DB cleanup, credit-card manufacture/courier simulation + its `/v1/manufacturer` and `/version` HTTP endpoints, and a Kubernetes-only chaos-pattern controller (ex-`problem-operator`, `k8s.io/client-go`, gated on `POD_NAMESPACE` so it no-ops outside Kubernetes — not present in `compose.yaml`)
+- `broker-service`: core trading engine; feature-flag-driven middleware (`HighCpuUsageMiddleware`, `CreditCardValidationMiddleware`)
+
+## Build & test per stack
+
+**Java (run from service directory):**
+```bash
+./gradlew build        # compile + test
+./gradlew test         # tests only
+./gradlew test --tests "com.dynatrace.easytrade.SomeTest"  # single test
+```
+
+**Go (run from service directory):**
+```bash
+go build .
+go test ./...
+go test ./path/to/pkg -run TestName
+```
+
+**TypeScript/Node.js (run from service directory):**
+```bash
+npm install
+npm run build   # tsc / vite build
+npm test        # vitest (frontend) or jest
+npm run lint    # eslint
+```
+
+**C# / .NET:**
+```bash
+# Run from the solution directory: src/<service>/
+dotnet build
+dotnet test                        # runs xunit tests in test/ project
+dotnet test --filter "FullyQualifiedName~SomeTest"
+```
+Solution paths: `src/broker-service/`.
+
+## Running locally
+
+Use the root `Makefile` (`make help` lists every target):
+```bash
+make start                                          # all services, built from local source (compose.dev.yaml)
+make start services="frontend reverse-proxy background-service"   # subset
+make build [services=NAME]                          # rebuild images; omit services= to build all
+make redeploy services=NAME                         # rebuild + recreate one service after a code change
+make stop
+```
+
+Every compose target takes an optional `services=` (a single name or a quoted,
+space-separated list). Omitting it means *all services*. `restart` and `redeploy`
+require it. `SERVICES=` works as an alias.
+
+Or directly:
+```bash
+docker compose -f compose.dev.yaml up -d
+docker compose up          # uses pre-built images from registry (compose.yaml)
+```
+`make start-remote` is the Makefile equivalent of the second form.
+
+App available at `http://localhost`. Dev credentials: `james_norton/pass_james_123`.
+
+Frontend dev server runs on port 3000 (`npm run dev` in `src/frontend/`). API calls go through nginx in production; in dev mode they must be routed manually or via the full compose stack.
+
+## Dependency management & vulnerability fixes
+
+All Java services share the same `build.gradle` structure. Transitive dep bumps go in a marked block:
+```groovy
+// -- not direct dependencies but need bumps to patch vulns
+// -- can be removed once the parent packages upgrade
+```
+Apply the same bump to **all** affected `build.gradle` files in one pass.
+
+For Go, stdlib vulns require bumping the `go` directive in `go.mod`, the builder image tag+digest in `Dockerfile`, then running `go mod tidy`.
+
+For Node, use `overrides` in `package.json` to pin transitive deps; run `npm install` after.
+
+## Feature flags / problem patterns
+
+Feature flags control four problem patterns (`DbNotResponding`, `ErgoAggregatorSlowdown`, `FactoryCrisis`, `HighCpuUsage`). Toggle via:
+```bash
+curl -X PUT "http://localhost/feature-flag-service/v1/flags/{flagId}" \
+  -H "accept: application/json" -d '{"enabled": true}'
+```
+`{flagId}` is the snake_case id (`db_not_responding`, `ergo_aggregator_slowdown`, `factory_crisis`, `high_cpu_usage`), not the PascalCase name. `GET /v1/flags` lists all 8 flags. Omit the trailing slash — the router redirects it and the redirect drops the request body.
+
+## Dynatrace / Observability
+
+Services are deployed on Kubernetes (namespace `easytrade`) and monitored by Dynatrace. See `.github/copilot-instructions.md` for DQL query patterns, metric keys, and problem investigation workflow; `AGENTS.md` covers the vulnerability remediation process. Monaco configurations live in `./monaco/`.
+
+## Helm / Kubernetes
+
+Via the Makefile (release and namespace both default to `easytrade`):
+```bash
+make k8s-install          # install/upgrade from the local chart in helm/easytrade
+make k8s-install-remote   # install/upgrade from the published OCI chart
+make k8s-uninstall
+```
+
+Underlying commands:
+```bash
+helm install easytrade oci://europe-docker.pkg.dev/dynatrace-demoability/helm/easytrade \
+  --create-namespace --namespace easytrade
+helm uninstall easytrade -n easytrade
+```
+
+## Conventions
+
+- NEVER commit secrets, tokens, or credentials — use environment variables
+- NEVER use `fetch <metric-key>` for metric queries — use `timeseries` instead (`fetch` is valid for `dt.davis.problems`, `dt.entity.*` and other non-metric record types)
+- Do NOT apply a dep bump to one `build.gradle` without applying it to all affected Java services
+- Do NOT modify `compose.yaml` (pre-built registry images) when you mean `compose.dev.yaml` (local dev)
+- Apply vulnerability fixes across all services in a single pass — partial updates leave the repo inconsistent
+
+## Validation
+
+Run the relevant build and lint command for the affected stack before declaring any task complete.
+If the build or lint fails, fix the failure — do not skip or suppress.
+
+## Self-Healing
+
+If you encounter a pattern in the codebase that contradicts these instructions, flag the discrepancy before proceeding. If `.claude/rules/*.md` files have drifted from the actual codebase patterns, flag it.
+
+## Instruction Sync
+
+| Claude Code source | Mirror (if Copilot used) |
+|---|---|
+| `CLAUDE.md` | `.github/copilot-instructions.md` |

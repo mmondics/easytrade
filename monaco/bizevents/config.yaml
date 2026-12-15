@@ -1,0 +1,134 @@
+configs:
+  # === [DOTNET] BROKER SERVICE ===
+  - id: easytrade_broker-service_deposit
+    config:
+      name: EasyTrade [broker-service | .NET] - POST /v1/balance/{accountId}/deposit
+      template: easytrade_broker-service_deposit.json
+      skip: false
+      parameters: &dotnetCapture
+        refCaptureRule:
+          project: oneagent-features
+          type: reference
+          configType: builtin:oneagent.features
+          configId: http-dotnet
+          property: name
+    type: &bizevent_type
+      settings:
+        schema: builtin:bizevents.http.incoming
+        scope: environment
+
+  - id: easytrade_broker-service_quick-buy
+    config:
+      name: EasyTrade [broker-service | .NET] - POST /v1/trade/buy
+      template: easytrade_broker-service_quick-buy.json
+      skip: false
+      parameters: *dotnetCapture
+    type: *bizevent_type
+
+  - id: easytrade_broker-service_quick-sell
+    config:
+      name: EasyTrade [broker-service | .NET] - POST /v1/trade/sell
+      template: easytrade_broker-service_quick-sell.json
+      skip: false
+      parameters: *dotnetCapture
+    type: *bizevent_type
+
+  - id: easytrade_broker-service_withdraw
+    config:
+      name: EasyTrade [broker-service | .NET] - POST /v1/balance/{accountId}/withdraw
+      template: easytrade_broker-service_withdraw.json
+      skip: false
+      parameters: *dotnetCapture
+    type: *bizevent_type
+
+  # === [JAVA] CREDIT CARD ORDER SERVICE ===
+  - id: easytrade_credit-card-order-service_order
+    config:
+      name: EasyTrade [credit-card-order-service | Java] - POST /v1/orders
+      template: easytrade_credit-card-order-service_order.json
+      skip: false
+      parameters: &javaCapture
+        refCaptureRule:
+          project: oneagent-features
+          type: reference
+          configType: builtin:oneagent.features
+          configId: http-java
+          property: name
+    type: *bizevent_type
+
+  - id: easytrade_credit-card-order-service_update-order-status_created
+    config:
+      name: EasyTrade [credit-card-order-service | Java] - POST /v1/orders/{id}/status:created
+      template: easytrade_credit-card-order-service_update-order-status_created.json
+      skip: false
+      parameters: *javaCapture
+    type: *bizevent_type
+
+  - id: easytrade_credit-card-order-service_update-order-status_delivered
+    config:
+      name: EasyTrade [credit-card-order-service | Java] - POST /v1/orders/{id}/status:delivered
+      template: easytrade_credit-card-order-service_update-order-status_delivered.json
+      skip: false
+      parameters: *javaCapture
+    type: *bizevent_type
+
+  - id: easytrade_credit-card-order-service_update-order-status_error
+    config:
+      name: EasyTrade [credit-card-order-service | Java] - POST /v1/orders/{id}/status:error
+      template: easytrade_credit-card-order-service_update-order-status_error.json
+      skip: false
+      parameters: *javaCapture
+    type: *bizevent_type
+
+  - id: easytrade_credit-card-order-service_update-order-status_shipped
+    config:
+      name: EasyTrade [credit-card-order-service | Java] - POST /v1/orders/{id}/status:shipped
+      template: easytrade_credit-card-order-service_update-order-status_shipped.json
+      skip: false
+      parameters: *javaCapture
+    type: *bizevent_type
+
+  # === [WEBSERVER] NGINX ===
+  - id: easytrade_nginx_signup
+    config:
+      name: EasyTrade [nginx] - POST /user-service/api/auth/signup
+      template: easytrade_nginx_signup.json
+      skip: false
+      parameters:
+        refCaptureRule:
+          project: oneagent-features
+          type: reference
+          configType: builtin:oneagent.features
+          configId: http-webserver
+          property: name
+    type: *bizevent_type
+
+  # === [NODE] OFFER SERVICE ===
+  - id: easytrade_offer-service_get-offer
+    config:
+      name: EasyTrade [offer-service | Node.js] - GET /api/offers/{platform}
+      template: easytrade_offer-service_get-offer.json
+      skip: false
+      parameters: &nodeCapture
+        refCaptureRule:
+          project: oneagent-features
+          type: reference
+          configType: builtin:oneagent.features
+          configId: http-nodejs
+          property: name
+    type: *bizevent_type
+
+  # === [GO] PRICING SERVICE
+  - id: easytrade_pricing-service_latest
+    config:
+      name: EasyTrade [pricing-service | Go] - GET /v1/prices/latest
+      template: easytrade_pricing-service_latest.json
+      skip: false
+      parameters:
+        refCaptureRule:
+          project: oneagent-features
+          type: reference
+          configType: builtin:oneagent.features
+          configId: http-go
+          property: name
+    type: *bizevent_type

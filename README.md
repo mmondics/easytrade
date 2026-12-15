@@ -1,169 +1,259 @@
-# EasyTrade
+# EasyTrade on IBM Z and LinuxONE
 
-Sample stock trading application modified to run on both Intel/x86 (amd64) architecture as well as IBM LinuxONE (s390x).
+EasyTrade is a fake stock-trading web app built from a dozen small microservices. You can
+log in, deposit money and buy and sell made-up stocks whose prices follow a 24-hour cycle.
+[Dynatrace](https://github.com/Dynatrace/easytrade) built it as an observability demo.
 
-## Fraud Detection
-This version of easytrade has been modified to enable fraud detection with the IBM LinuxONE on-chip AI Accelerator. If enabled, each buy and sell request made through the easytrade frontend GUI or an API call will receive a fraud score between 0 and 1 from an Nvidia Triton Inference Server.
+This fork runs EasyTrade 2.0 on **Red Hat OpenShift on IBM Z and LinuxONE (s390x)**. It
+also adds **real-time fraud detection**: every quick buy and sell is scored by a neural
+network on the processor's on-chip AI accelerator, served by IBM Z Accelerated for NVIDIA
+Triton Inference Server.
 
-See the [fraud-detection README](/fraud-detection/) for instructions and more information.
+| I want to… | Go to |
+| --- | --- |
+| Run EasyTrade on OpenShift on IBM Z / LinuxONE | [Quick start](#quick-start-openshift-on-ibm-z--linuxone), then [docs/openshift-s390x.md](docs/openshift-s390x.md) |
+| Run it on a cluster with both s390x and x86 nodes | [Mixed-architecture clusters](docs/openshift-s390x.md#mixed-architecture-clusters) |
+| Add fraud detection | [fraud-detection/README.md](fraud-detection/README.md) |
+| Build the s390x images myself | [docs/openshift-s390x.md, step 1](docs/openshift-s390x.md#1-build-the-images) |
+| Understand the app itself | [About EasyTrade](#about-easytrade) |
 
-Buy example: 
+## Quick start: OpenShift on IBM Z / LinuxONE
 
-```
-[16/04/25 03:44:48 | Information] Sending payload to Triton at http://svc-triton-accelerated-easytrade.local/v2/models/fraud_ensemble/infer: {"inputs":[{"name":"raw_input","shape":[1,9],"datatype":"FP32","data":[6,1,1,1,159.33264,159.33264,3,3,1]}]} | FraudDetectionClient
-[16/04/25 03:44:48 | Information] 🧠 Fraud score for BuyAssets: 0.7734375 | Entities.Trades.Service.TradeService
-```
-
-## Architecture diagram
-
-![EasyTrade architecture](./img/architecture.jpg)
-
-<!-- ## Database diagram
-
-![EasyTrade database](./img/database.jpg) -->
-
-## Service list
-
-EasyTrade consists of the following services/components:
-
-| Service                                                              | Proxy port | Proxy endpoint               |
-| -------------------------------------------------------------------- | ---------- | ---------------------------- |
-| [Account service](src/accountservice/README.md)                      | 80         | `/accountservice`            |
-| [Aggregator service](src/aggregator-service/README.md)               | 80         | `---`                        |
-| [Broker service](src/broker-service/README.md)                       | 80         | `/broker-service`            |
-| [Calculation service](src/calculationservice/README.md)              | 80         | `---`                        |
-| [Content creator](src/contentcreator/README.md)                      | 80         | `---`                        |
-| [Credit card order service](src/credit-card-order-service/README.md) | 80         | `/credit-card-order-service` |
-| [Db](src/db/README.md)                                               | 80         | `---`                        |
-| [Engine](src/engine/README.md)                                       | 80         | `/engine`                    |
-| [Feature flag service](src/feature-flag-service/README.md)           | 80         | `/feature-flag-service`      |
-| [Frontend](src/frontend/README.md)                                   | 80         | `/`                          |
-| [Frontend reverse-proxy](src/frontendreverseproxy/README.md)         | 80         | `---`                        |
-| [Loadgen](src/loadgen/README.md)                                     | --         | `---`                        |
-| [Login service](src/loginservice/README.md)                          | 80         | `/loginservice`              |
-| [Manager](src/manager/easyTradeManager/README.md)                    | 80         | `/manager`                   |
-| [Offer service](src/offerservice/README.md)                          | 80         | `/offerservice`              |
-| [Pricing service](src/pricing-service/README.md)                     | 80         | `/pricing-service`           |
-| [Problem operator](src/problem-operator/README.md)                   | 80         | `---`                        |
-| [RabbitMQ](src/rabbitmq/README.md)                                   | 80         | `---`                        |
-| [Third party service](src/third-party-service/README.md)             | 80         | `/third-party-service`       |
-
-To learn more about endpoints / swagger for the services go to their respective readmes
-
-## Mixed-architecture Cluster
-This version of easyTrade can run on a mixed-architecture OpenShift cluster, i.e. one that has both amd64 and s390x compute nodes.
-
-```
-~ oc get no -l node-role.kubernetes.io/worker -L kubernetes.io/arch
-NAME                     STATUS   ROLES    AGE   VERSION            ARCH
-stg1.ma1.cpolab.local    Ready    worker   82d   v1.29.10+67d3387   amd64
-stg2.ma1.cpolab.local    Ready    worker   82d   v1.29.10+67d3387   amd64
-stg3.ma1.cpolab.local    Ready    worker   82d   v1.29.10+67d3387   amd64
-work1.ma1.cpolab.local   Ready    worker   82d   v1.29.10+67d3387   amd64
-work2.ma1.cpolab.local   Ready    worker   82d   v1.29.10+67d3387   amd64
-work3.ma1.cpolab.local   Ready    worker   82d   v1.29.10+67d3387   amd64
-work4.ma1.cpolab.local   Ready    worker   82d   v1.29.10+67d3387   amd64
-work5.ma1.cpolab.local   Ready    worker   57d   v1.29.10+67d3387   s390x
-work6.ma1.cpolab.local   Ready    worker   57d   v1.29.10+67d3387   s390x
-work7.ma1.cpolab.local   Ready    worker   57d   v1.29.10+67d3387   s390x
-work8.ma1.cpolab.local   Ready    worker   57d   v1.29.10+67d3387   s390x
-```
-
-Follow the instructions below and in the [README](kubernetes-manifests/release-mixed-arch/), making sure to specify the `release-mixed-arch` release.
-
-## OpenShift Instructions
-
-To deploy on OpenShift:
+Ready-made s390x images for every service are on quay.io
+(`quay.io/mmondics/easytrade-<service>:2.0-s390x`). The values file
+[`helm/easytrade/values-openshift-s390x.yaml`](helm/easytrade/values-openshift-s390x.yaml)
+points the Helm chart at them and switches the database to Postgres. You need `oc` and
+`helm`, logged in to the cluster, and a clone of this repository.
 
 ```bash
-# Create the `easytrade` project
+# 1. Create a project. nginx, Postgres and the services run as the user their image
+#    names, which OpenShift's default security policy doesn't allow. Don't do this in production.
 oc new-project easytrade
+oc adm policy add-scc-to-group anyuid system:serviceaccounts:easytrade
 
-# Give the default user elevated credentials (don't do this in production 😊)
-oc -n easytrade adm policy add-scc-to-user anyuid -z default
+# 2. Install
+helm install easytrade ./helm/easytrade -n easytrade \
+  -f ./helm/easytrade/values-openshift-s390x.yaml
 
-# then use the manifests to deploy
-# use 'release-multiarch' to deploy to either s390x or amd64
-# use 'release-mixed-arch' to deploy to a cluster that includes both s390x and amd64
-oc -n easytrade apply -f ./kubernetes-manifests/release-multiarch
-
-# Optional: if you want the problem patterns to be automatically
-# enabled once a day, deploy these manifests too
-# kubectl -n easytrade apply -f ./kubernetes-manifests/problem-patterns
-
-# Expose the easytrade frontend service as a route 
-oc -n easytrade expose svc frontendreverseproxy-easytrade
+# 3. Expose the app over HTTPS and print its address
+oc -n easytrade create route edge easytrade --service=easytrade-reverse-proxy --insecure-policy=Redirect
+oc -n easytrade get route easytrade -o jsonpath='{.spec.host}'
 ```
 
-## Kubernetes Instructions
+Open that address and log in as `james_norton` / `pass_james_123`. Give it a few minutes
+after install. Until every service is up, some pages may show errors or no data.
 
-To deploy on Kubernetes: 
+The database has no persistent volume (the same as upstream), so trades and new users are
+lost when the `db` pod restarts. The seed data comes back each time.
+
+If your cluster has x86 compute nodes as well as s390x, add
+`-f ./helm/easytrade/values-openshift-mixed-arch.yaml` after the s390x values file. That
+keeps the database, db-adapter and broker-service on IBM Z and runs the web tier on x86. See
+[Mixed-architecture clusters](docs/openshift-s390x.md#mixed-architecture-clusters).
+
+[docs/openshift-s390x.md](docs/openshift-s390x.md) covers the details: what changed to make
+each service build on s390x, building your own images, using the OpenShift internal
+registry, and upgrading.
+
+## Fraud detection
+
+With fraud detection on, broker-service sends each quick trade's details to Triton before
+placing it and logs the score that comes back:
+
+```
+🧠 Fraud score for BuyAssets: 0.6875
+```
+
+The score is a number from 0 (looks normal) to 1 (looks suspicious). It is only logged and
+never blocks a trade. If Triton is unreachable, trades carry on without a score. The
+feature is off until you deploy Triton and set `ENABLE_FRAUD_DETECTION=true`.
+[fraud-detection/README.md](fraud-detection/README.md) walks through it, and covers Triton
+metrics in OpenShift monitoring and how the model was trained and compiled for the
+accelerator.
+
+## How this fork differs from upstream
+
+| Area | Change |
+| --- | --- |
+| Database | Postgres instead of MSSQL, which has no s390x image. |
+| Images | Six services needed s390x-specific Dockerfile changes, mostly new base images. [docs/openshift-s390x.md](docs/openshift-s390x.md#what-differs-from-the-default-build) lists each one and why. |
+| Build | [`scripts/build-s390x.sh`](scripts/build-s390x.sh) builds and pushes every image with podman on an s390x host. |
+| Mixed architecture | [`values-openshift-mixed-arch.yaml`](helm/easytrade/values-openshift-mixed-arch.yaml) splits the services between s390x and x86 nodes. |
+| Helm | [`values-openshift-s390x.yaml`](helm/easytrade/values-openshift-s390x.yaml) layers on top of the chart's defaults. It holds only what differs, so everything else in [`values.yaml`](helm/easytrade/values.yaml) still applies. |
+| broker-service | Optional fraud scoring through Triton ([broker-service README](src/broker-service/README.md#fraud-detection)). |
+| loadgen | Off by default. It drives a real browser, and Chromium isn't built for s390x; the image uses Firefox ESR instead but hasn't been tested on s390x. background-service still generates steady synthetic traffic. |
+| offer-service | Fixes an upstream bug that returned HTTP 500 for an empty product filter. |
+
+The rest of the code is upstream EasyTrade 2.0, so the upstream instructions below still
+apply on x86 and ARM.
+
+## About EasyTrade
+
+### Architecture
+
+All browser traffic enters through an nginx reverse proxy. State lives in one database, and
+only `db-adapter` talks to it. Every other service reaches the data through `db-adapter`
+over gRPC on port 50051, using the contracts in [`src/proto`](src/proto/ADAPTER_SERVICES.md).
+
+The diagram is generated from `compose.dev.yaml` by `make update-graph`. Don't edit it by hand.
+
+<!-- dependency-graph:start -->
+```mermaid
+flowchart TD
+    background-service --> db-adapter
+    background-service --> offer-service
+    broker-service --> db-adapter
+    broker-service --> feature-flag-service
+    broker-service --> pricing-service
+    broker-service --> user-service
+    credit-card-order-service --> background-service
+    credit-card-order-service --> db-adapter
+    db-adapter --> db
+    loadgen --> reverse-proxy
+    offer-service --> db-adapter
+    offer-service --> feature-flag-service
+    offer-service --> user-service
+    pricing-service --> db-adapter
+    reverse-proxy --> background-service
+    reverse-proxy --> broker-service
+    reverse-proxy --> credit-card-order-service
+    reverse-proxy --> feature-flag-service
+    reverse-proxy --> frontend
+    reverse-proxy --> offer-service
+    reverse-proxy --> pricing-service
+    user-service --> db-adapter
+    background-service -.-> credit-card-order-service
+    background-service -.-> feature-flag-service
+    credit-card-order-service -.-> feature-flag-service
+
+    class broker-service dotnet
+    class background-service,db-adapter,feature-flag-service,pricing-service,user-service go
+    class credit-card-order-service java
+    class frontend,loadgen,offer-service node
+    class db,reverse-proxy other
+
+    classDef dotnet fill:#d2b4de,stroke:#6c3483,color:#1a1a1a,stroke-width:1px
+    classDef go fill:#a9cce3,stroke:#1f618d,color:#1a1a1a,stroke-width:1px
+    classDef java fill:#f8b4b4,stroke:#c0392b,color:#1a1a1a,stroke-width:1px
+    classDef node fill:#a9dfbf,stroke:#1e8449,color:#1a1a1a,stroke-width:1px
+    classDef other fill:#d5d8dc,stroke:#5d6d7e,color:#1a1a1a,stroke-width:1px
+
+    subgraph Legend[Legend: implementation language]
+        direction LR
+        legend_dotnet["C# / .NET"]:::dotnet
+        legend_go["Go"]:::go
+        legend_java["Java"]:::java
+        legend_node["TypeScript / Node.js"]:::node
+        legend_other["Other / config (no language manifest)"]:::other
+    end
+```
+<!-- dependency-graph:end -->
+Solid arrows are `depends_on` links in compose. Dashed arrows are inferred from an
+environment variable that names another service. Colors show each service's language.
+
+### Services
+
+| Service | Language | Path behind the proxy | What it does |
+| --- | --- | --- | --- |
+| [frontend](src/frontend/README.md) | TypeScript (React) | `/` | The web UI. |
+| [reverse-proxy](src/reverse-proxy/README.md) | nginx | | Routes every request to the right service. |
+| [broker-service](src/broker-service/README.md) | C# / .NET | `/broker-service` | Accounts, balances and trades: the core trading engine. Calls Triton for fraud scores when enabled. |
+| [pricing-service](src/pricing-service/README.md) | Go | `/pricing-service` | Read-only instrument prices. |
+| [user-service](src/user-service/README.md) | Go | `/user-service` | Login and sign-up. |
+| [offer-service](src/offer-service/README.md) | TypeScript | `/offer-service` | Platforms and products offered to partner aggregators. |
+| [credit-card-order-service](src/credit-card-order-service/README.md) | Java | `/credit-card-order-service` | Credit-card orders. |
+| [feature-flag-service](src/feature-flag-service/README.md) | Go | `/feature-flag-service` | Feature flags, including the [problem patterns](#problem-patterns). |
+| [background-service](src/background-service/README.md) | Go | `/background-service` | Synthetic traffic, price generation, the simulated card factory and courier, and (on Kubernetes) the problem-pattern controller. |
+| [db-adapter](src/db-adapter/README.md) | Go | | The only service with a database connection; serves the others over gRPC. |
+| db | Postgres (here) or MSSQL | | Schema and seed data in `src/db/postgres` and `src/db/mssql`. |
+| [loadgen](src/loadgen/README.md) | TypeScript | | Browser-driven load generator. Off on s390x. |
+
+Each service's README documents its endpoints. Every service also answers `/livez`,
+`/readyz` and `/version`, and several ship a `.http` request collection you can run from
+your editor. Most APIs speak JSON; credit-card-order-service, offer-service and
+pricing-service also accept XML when you send an XML `Accept` or `Content-Type` header.
+
+### Users
+
+Log in as `james_norton` / `pass_james_123`. This account has history, and
+background-service keeps adding trades to it. Or click **Sign up** to make your own. Sign-up
+gives no confirmation and doesn't redirect, so go back to the login page and log in. New
+accounts start with no money: deposit some before buying.
+
+### Problem patterns
+
+EasyTrade can misbehave on purpose so that monitoring tools have something to find. Four
+problem patterns are switched on and off as feature flags:
+
+| Pattern | Flag id | What happens |
+| --- | --- | --- |
+| DbNotResponding | `db_not_responding` | New trades fail with a database error. About 20 minutes of this should raise a problem in Dynatrace. |
+| ErgoAggregatorSlowdown | `ergo_aggregator_slowdown` | Two partner aggregators get slow responses from offer-service and stop calling it for a while: a short slowdown, then about 40% less traffic on some requests. |
+| FactoryCrisis | `factory_crisis` | The simulated factory stops making cards, so credit-card orders stall. |
+| HighCpuUsage | `high_cpu_usage` | broker-service slows down and burns CPU. On Kubernetes, background-service also puts a CPU limit on broker-service, so the pod gets throttled. |
+
+Turn one on or off through the reverse proxy (use your route's host on OpenShift):
 
 ```bash
-# first create the namespace for it
-kubectl create namespace easytrade
-
-# then use the manifests to deploy
-kubectl -n easytrade apply -f ./kubernetes-manifests/release-multiarch
-
-# Optional: if you want the problem patterns to be automatically
-# enabled once a day, deploy these manifests too
-# kubectl -n easytrade apply -f ./kubernetes-manifests/problem-patterns
-
-# to get the ip of reverse proxy
-# look for EXTERNAL-IP of frontendreverseproxy
-# it may take some time before it gets assigned
-kubectl -n easytrade get svc
-
-# to delete the deployment
-kubectl delete namespace easytrade
+curl -X PUT "http://<host>/feature-flag-service/v1/flags/<flag id>" \
+  -H "accept: application/json" -d '{"enabled": true}'
 ```
 
-## Where to start
+Leave off the trailing slash: the router redirects `/v1/flags/<id>/`, and the redirect drops
+the request body, so nothing changes. You can also toggle patterns from the frontend.
+`GET /feature-flag-service/v1/flags` lists all eight flags; the other four control the
+frontend's flag page and credit-card faults. See the
+[feature-flag-service README](src/feature-flag-service/README.md).
 
-After starting easyTrade application you can:
+## Other ways to run it (upstream)
 
-- go to the frontend and try it out. Navigate to the OpenShift route and you should see the login page. You can either create a new user, or use one of superusers (with easy passwords) like "demouser/demopass" or "specialuser/specialpass". Remember that in order to buy stocks you need money, so visit the deposit page first.
-- go to some services swagger endpoint - you will find proper instructions in the dedicated service readmes.
+These are upstream EasyTrade's options. They pull or build x86/ARM images, not the s390x
+ones.
 
-## EasyTrade users
+### Docker Compose
 
-If you want to use easyTrade, then you will need a user. You can either:
+With Docker 20.10.13 or later and the Compose v2 plugin:
 
-- use an existing user - they have some preinserted data and new data is automatically generated:
-
-  - login: james_norton
-  - pass: pass_james_123
-
-- create a new user - click on "Sign up" on the login page and create a new user.
-
-> **NOTE:** After creating a new user there is no confirmation given, no email sent and you are not redirected... Just go back to login page and try to login.
-
-<!-- ## Problem patterns
-
-Currently there are 4 problem patterns supported in easyTrade:
-
-1. DbNotResponding - after turning it on no new trades can be created as the database will throw an error. This problem pattern is kind of proof on concept that problem patterns work. Running it for around 20 minutes should generate a problem in dynatrace.
-
-2. ErgoAggregatorSlowdown - after turning it on 2 of the aggregators will start receiving slower responses which will make them stop sending requests after some time. A potential run could take:
-
-   - 15 min - then we will notice a small slowdown (for 150 seconds) followed by 40% lower traffic for 15 minutes on some requests
-   - 20 min - then we will notice a small slowdown (for 150 seconds) followed by 40% lower traffic for 30 minutes on some requests
-
-3. FactoryCrisis - when enabled, the factory won't produce new cards, which will cause the Third party service not to process credit card orders. This will block the Credit Card Order service.
-
-4. HighCpuUsage - this problem pattern causes a slowdown of broker-service response time and highly increases CPU usage during that time. If the app is deployed on K8s, a CPU resource limit is also applied by the problem operator. This should generate CPU throttling on the pod.
-
-To turn a plugin on/off send a request similar to the following:
-
-```sh
-curl -X PUT "http://{IP_ADDRESS}/feature-flag-service/v1/flags/{FEATURE_ID}/" \
--H  "accept: application/json" \
--d '{"enabled": {VALUE}}'
+```bash
+docker compose up -d      # pre-built images from Dynatrace's registry
 ```
 
-You can also manage enabled problem patterns via the easyTrade frontend.
+Open `http://localhost`. To build from local source instead, use the root
+[`Makefile`](Makefile): `make start` builds and starts everything, `make redeploy
+services=<name>` rebuilds one service after a code change, `make stop` stops the stack, and
+`make help` lists the rest. Upstream defaults to MSSQL; to use Postgres, swap which
+`DB_TYPE` / `DB_URL` pair is commented out in [`.env`](.env).
 
-> **NOTE:** More information on the feature flag service's parameters available in [feature flag service's doc](src/feature-flag-service/README.md).
+The dev stack (`compose.dev.yaml`) also publishes each service on its own host port, so you
+can call one directly without nginx. `compose.dev.yaml` lists them.
 
-You can also apply [these cronjobs](./kubernetes-manifests/problem-patterns/), which will enable the problem patterns once a day. -->
+### Kubernetes
+
+```bash
+helm install easytrade oci://europe-docker.pkg.dev/dynatrace-demoability/helm/easytrade \
+  --create-namespace --namespace easytrade
+```
+
+Or `make k8s-install` to install the chart in this repository with its default (x86/ARM,
+MSSQL) values.
+
+## Monitoring with Dynatrace
+
+EasyTrade was built to show off Dynatrace, including business events. These parts of the
+repository are upstream's and work unchanged:
+
+- [`monaco/`](monaco) holds the Dynatrace configuration, applied with
+  [Monaco](https://github.com/Dynatrace/dynatrace-configuration-as-code). See its
+  [README](monaco/README.md), and Dynatrace's
+  [business event capture](https://www.dynatrace.com/support/help/platform-modules/business-analytics/ba-events-capturing)
+  docs.
+- `.vscode/` configures the [Dynatrace MCP server](https://github.com/dynatrace-oss/dynatrace-mcp)
+  for GitHub Copilot in VS Code.
+
+Versioning and release automation in `.github/` belong to upstream's CI, and aren't used for
+the s390x images.
+
+## Credits
+
+EasyTrade is by [Dynatrace](https://github.com/Dynatrace/easytrade). This fork adds the
+s390x port and fraud detection.

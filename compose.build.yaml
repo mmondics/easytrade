@@ -1,0 +1,72 @@
+services:
+  background-service:
+    image: ${REGISTRY}/background-service:${TAG}
+    build:
+      context: src/
+      dockerfile: background-service/Dockerfile
+
+  broker-service:
+    image: ${REGISTRY}/broker-service:${TAG}
+    build:
+      context: src/
+      dockerfile: broker-service/Dockerfile
+
+  credit-card-order-service:
+    image: ${REGISTRY}/credit-card-order-service:${TAG}
+    build:
+      context: src/
+      dockerfile: credit-card-order-service/Dockerfile
+
+  db-mssql:
+    image: ${REGISTRY}/db-mssql:${TAG}
+    build:
+      context: src/db/mssql
+
+  db-postgres:
+    image: ${REGISTRY}/db-postgres:${TAG}
+    build:
+      context: src/db/postgres
+
+  db-adapter:
+    image: ${REGISTRY}/db-adapter:${TAG}
+    build:
+      context: src/
+      dockerfile: db-adapter/Dockerfile
+
+  feature-flag-service:
+    image: ${REGISTRY}/feature-flag-service:${TAG}
+    build:
+      context: src/feature-flag-service
+
+  frontend:
+    image: ${REGISTRY}/frontend:${TAG}
+    build:
+      context: src/frontend
+
+  reverse-proxy:
+    image: ${REGISTRY}/reverse-proxy:${TAG}
+    build:
+      context: src/reverse-proxy
+
+  loadgen:
+    image: ${REGISTRY}/loadgen:${TAG}
+    build:
+      context: src/loadgen
+
+  offer-service:
+    image: ${REGISTRY}/offer-service:${TAG}
+    build:
+      context: src/
+      dockerfile: offer-service/Dockerfile
+
+  pricing-service:
+    image: ${REGISTRY}/pricing-service:${TAG}
+    build:
+      context: src/
+      dockerfile: pricing-service/Dockerfile
+
+  user-service:
+    image: ${REGISTRY}/user-service:${TAG}
+    build:
+      context: src/
+      dockerfile: user-service/Dockerfile

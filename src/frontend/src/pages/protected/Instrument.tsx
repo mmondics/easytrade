@@ -1,35 +1,35 @@
-import Grid from "@mui/material/Grid2"
-import { useNavigate, useParams, useRouteLoaderData } from "react-router"
+import { Navigate, useParams } from "react-router"
 import FullInstrumentCard from "../../components/instrument/FullInstrumentCard"
 import InstrumentTransactions from "../../components/instrument/InstrumentTransactions"
 import { InstrumentProvider } from "../../contexts/InstrumentContext/context"
 import { useAuthUser } from "../../contexts/UserContext/context"
-import { buy, quickBuy, sell, quickSell } from "../../api/transaction/trades"
-import { Instrument as InstrumentType } from "../../api/instrument/types"
-import { useEffect } from "react"
-import { LoaderIds } from "../../router"
-import { useInstrumentsQuery } from "../../contexts/QueryContext/instrument/hooks"
+import { buy, quickBuy, sell, quickSell } from "../../api/transaction"
+import { useInstrumentsQuery } from "../../hooks/useInstruments"
+import { PageSpinner } from "../../components/PageSpinner"
 
 export default function Instrument() {
     const { id } = useParams()
-    const navigate = useNavigate()
     const { userId } = useAuthUser()
-    const instrumentData = useRouteLoaderData(
-        LoaderIds.instruments
-    ) as InstrumentType[]
+    const { data: instruments, isError } = useInstrumentsQuery(userId)
 
-    const instruments = useInstrumentsQuery(userId, instrumentData)
-        .data as InstrumentType[]
+    if (isError) {
+        return (
+            <div className="page-centered">
+                <span className="status-message status-error">
+                    Could not load instruments.
+                </span>
+            </div>
+        )
+    }
 
-    const instrument = instruments.find((x) => x.id == id)
+    if (instruments === undefined) {
+        return <PageSpinner />
+    }
 
-    useEffect(() => {
-        if (instrument === undefined) {
-            navigate("/instruments")
-        }
-    }, [])
+    const instrument = instruments.find((x) => x.id === id)
+
     if (instrument === undefined) {
-        return <></>
+        return <Navigate to="/instruments" />
     }
 
     return (
@@ -41,14 +41,10 @@ export default function Instrument() {
             sellHandler={sell}
             buyHandler={buy}
         >
-            <Grid container rowSpacing={3}>
-                <Grid size={{ xs: 12, md: 10 }} offset={{ md: 1 }}>
-                    <FullInstrumentCard />
-                </Grid>
-                <Grid size={{ xs: 12, md: 10 }} offset={{ md: 1 }}>
-                    <InstrumentTransactions />
-                </Grid>
-            </Grid>
+            <div className="instrument-page-layout">
+                <FullInstrumentCard />
+                <InstrumentTransactions />
+            </div>
         </InstrumentProvider>
     )
 }

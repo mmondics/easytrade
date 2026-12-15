@@ -1,31 +1,19 @@
-import Grid from "@mui/material/Grid2"
-import { Instrument } from "../../api/instrument/types"
+import { Instrument } from "../../api/instrument"
 import InstrumentCard from "./InstrumentCard"
 
-function Item({ id, code, price, name, amount }: Instrument) {
+export default function InstrumentsGrid({ instruments }: { instruments: Instrument[] }) {
     return (
-        <Grid size={{ xs: 12, md: 6, lg: 4, xl: 3 }}>
-            <InstrumentCard
-                id={id}
-                code={code}
-                price={price}
-                name={name}
-                amount={amount}
-            />
-        </Grid>
-    )
-}
-
-export default function InstrumentsGrid({
-    instruments,
-}: {
-    instruments: Instrument[]
-}) {
-    return (
-        <Grid container spacing={2} data-dt-feature="instruments">
+        <div className="instruments-grid" data-dt-features="instruments">
             {instruments.map((instrument) => (
-                <Item key={instrument.id} {...instrument} />
+                <InstrumentCard
+                    key={instrument.id}
+                    id={instrument.id}
+                    code={instrument.code}
+                    price={instrument.price}
+                    name={instrument.name}
+                    amount={instrument.amount}
+                />
             ))}
-        </Grid>
+        </div>
     )
 }

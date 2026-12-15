@@ -1,0 +1,73 @@
+apiVersion: v2
+name: easytrade
+description: A Helm chart for Kubernetes.
+type: application
+version: 0.1.0
+appVersion: "1.16.0"
+
+dependencies:
+  - name: app
+    alias: background-service
+    repository: "file://./charts/app"
+    version: "0.1.0"
+    condition: background-service.enabled
+  - name: app
+    alias: broker-service
+    repository: "file://./charts/app"
+    version: "0.1.0"
+    condition: broker-service.enabled
+  - name: app
+    alias: credit-card-order-service
+    repository: "file://./charts/app"
+    version: "0.1.0"
+    condition: credit-card-order-service.enabled
+  - name: app
+    alias: db-mssql
+    repository: "file://./charts/app"
+    version: "0.1.0"
+    condition: db-mssql.enabled
+  - name: app
+    alias: db-postgres
+    repository: "file://./charts/app"
+    version: "0.1.0"
+    condition: db-postgres.enabled
+  - name: app
+    alias: db-adapter
+    repository: "file://./charts/app"
+    version: "0.1.0"
+    condition: db-adapter.enabled
+  - name: app
+    alias: feature-flag-service
+    repository: "file://./charts/app"
+    version: "0.1.0"
+    condition: feature-flag-service.enabled
+  - name: app
+    alias: frontend
+    repository: "file://./charts/app"
+    version: "0.1.0"
+    condition: frontend.enabled
+  - name: app
+    alias: reverse-proxy
+    repository: "file://./charts/app"
+    version: "0.1.0"
+    condition: reverse-proxy.enabled
+  - name: app
+    alias: loadgen
+    repository: "file://./charts/app"
+    version: "0.1.0"
+    condition: loadgen.enabled
+  - name: app
+    alias: offer-service
+    repository: "file://./charts/app"
+    version: "0.1.0"
+    condition: offer-service.enabled
+  - name: app
+    alias: pricing-service
+    repository: "file://./charts/app"
+    version: "0.1.0"
+    condition: pricing-service.enabled
+  - name: app
+    alias: user-service
+    repository: "file://./charts/app"
+    version: "0.1.0"
+    condition: user-service.enabled
