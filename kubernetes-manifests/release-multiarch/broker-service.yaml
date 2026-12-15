@@ -37,10 +37,14 @@ spec:
                 configMapKeyRef:
                   name: connection-strings
                   key: DOTNET_CONNECTION_STRING
+            # Off by default: when 'true', every buy/sell calls Triton and fails if Triton isn't deployed.
+            # See fraud-detection/README.md to deploy Triton, then set this to 'true'.
             - name: ENABLE_FRAUD_DETECTION
-              value: 'true'
+              value: 'false'
+            # In-cluster address of the Triton service from fraud-detection/triton.yaml (same namespace).
+            # Must be set even when fraud detection is off.
             - name: TRITON_FRAUD_URL
-              value: 'http://svc-triton-accelerated-easytrade.apps.atsocpd1.dmz/v2/models/fraud_ensemble/infer'
+              value: 'http://svc-triton-accelerated:8000/v2/models/fraud_ensemble/infer'
           envFrom:
             - configMapRef:
                 name: broker-service-envs

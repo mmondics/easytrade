@@ -2,7 +2,8 @@
 
 ## Deploying the model to Nvidia Triton Inferencing server
 
-Create a pullsecret to pull the Nvidia Triton image from icr. Use the same API key from IBM Cloud as above 
+Create a pull secret to pull the IBM Z Accelerated for NVIDIA Triton Inference Server image from icr.io. This needs an IBM Cloud API key with access to the `ibmz` images; see the [IBM Z and LinuxONE Container Registry instructions](https://ibm.github.io/ibm-z-oss-hub/main/main.html) for how to get one.
+
 ```
 oc create secret docker-registry icr-pullsecret \
     --docker-server=icr.io \
@@ -21,7 +22,7 @@ Create a helper pod to upload model to pvc
 
 ```
 oc apply -f model-uploader.yaml
-oc cp fraud_model model-uploader:/models/ -n easytrade
+oc cp fraud_triton_model_repo model-uploader:/models/ -n easytrade
 ```
 
 Deploy the Triton Inference Server
@@ -52,21 +53,22 @@ curl -kv $TRITON_ENDPOINT/v2/models/fraud_model/ready
 ```
 
 ## Activate fraud detection for the easytrade broker-service
-By default, fraud detection is deactivated for the [easytrade broker-service](/src/broker-service/). With the Triton Inference Server deployed and showing ready with a 200 status call, you can activate fraud detection for each request to buy or sell an instrument.
+By default, fraud detection is deactivated for the [easytrade broker-service](/src/broker-service/) (`ENABLE_FRAUD_DETECTION=false` in the [broker-service deployment](/kubernetes-manifests/release-multiarch/broker-service.yaml)). With the Triton Inference Server deployed and showing ready with a 200 status call, you can activate fraud detection for each request to buy or sell an instrument.
 
-For the broker-service deployment, set the `ENABLE_FRAUD_DETECTION` environment variable to `true`.
-Also set the `TRITON_FRAUD_URL` environment variable to `http://<your_triton_hostname>/v2/models/fraud_model/versions/1/infer`
+> Note: Don't enable fraud detection before Triton is ready. While it is enabled, every buy and sell calls Triton, and the trade fails if Triton can't be reached.
 
-> Note: If you'd prefer to use the the fraud_ensemble model which offloads preprocessing to the Triton Inference Server, set the `TRITON_FRAUD_URL` environment variable to `http://<your_triton_hostname>/v2/models/fraud_ensemble/infer` and make sure you're using container image `quay.io/mmondics/easytrade-broker-service:2.0.0-fraud-ensemble` in the [broker-service deployment](/kubernetes-manifests/release-multiarch/broker-service.yaml).
+The deployment uses the `quay.io/mmondics/easytrade-broker-service:2.0.0-fraud-ensemble` image, and `TRITON_FRAUD_URL` already points at the Triton service inside the cluster: `http://svc-triton-accelerated:8000/v2/models/fraud_ensemble/infer`. This sends raw trade data to the `fraud_ensemble` model, which does the preprocessing on the Triton Inference Server. It works as long as Triton runs in the same namespace as easytrade, so all you need to do is turn fraud detection on:
 
 ```
-# Set the TRITON_FRAUD_URL environment variable
 oc -n easytrade set env deployment broker-service ENABLE_FRAUD_DETECTION=true
-
-# Set the TRITON_FRAUD_URL environment variable
-export TRITON_ENDPOINT="http://$(oc get route svc-triton-accelerated -n easytrade -o=jsonpath='{.spec.host}')/v2/models/fraud_ensemble/infer"
-oc -n easytrade set env deployment broker-service TRITON_FRAUD_URL=$TRITON_ENDPOINT
 ```
+
+> Note: To do the preprocessing in the broker-service instead, switch the deployment to image `quay.io/mmondics/easytrade-broker-service:2.0.0-fraud-model` and set `TRITON_FRAUD_URL` to `http://svc-triton-accelerated:8000/v2/models/fraud_model/versions/1/infer`:
+>
+> ```
+> oc -n easytrade set image deployment/broker-service broker-service=quay.io/mmondics/easytrade-broker-service:2.0.0-fraud-model
+> oc -n easytrade set env deployment broker-service TRITON_FRAUD_URL=http://svc-triton-accelerated:8000/v2/models/fraud_model/versions/1/infer
+> ```
 
 Navigate to easytrade in a web browser, log in as a user, and buy an instrument.
 

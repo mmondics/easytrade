@@ -2,11 +2,15 @@ import numpy as np
 import joblib
 import triton_python_backend_utils as pb_utils
 
+import os
+
 class TritonPythonModel:
     def initialize(self, args):
-        # Load the StandardScaler
-        self.scaler = joblib.load("/models/fraud_triton_model_repo/fraud_preprocessor/1/trade_input_scaler.pkl")
-
+        # Load the StandardScaler from the same directory as this model.py
+        model_dir = os.path.dirname(os.path.abspath(__file__))
+        scaler_path = os.path.join(model_dir, "trade_input_scaler.pkl")
+        self.scaler = joblib.load(scaler_path)
+        
     def execute(self, requests):
         responses = []
         for request in requests:
