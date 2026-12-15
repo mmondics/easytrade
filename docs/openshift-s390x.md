@@ -110,7 +110,7 @@ oc get nodes -l node-role.kubernetes.io/worker -L kubernetes.io/arch
 ```
 
 On such a cluster, add
-[`values-openshift-mixed-arch.yaml`](https://github.com/mmondics/easytrade/blob/easytrade-2.0-s390x/helm/easytrade/values-openshift-mixed-arch.yaml)
+[`values-openshift-mixed-arch.yaml`](https://github.com/mmondics/easytrade/blob/main/helm/easytrade/values-openshift-mixed-arch.yaml)
 after the s390x values file in step 3:
 
 ```bash
@@ -126,7 +126,7 @@ This splits the services like this:
 | `db-postgres`, `db-adapter`, `broker-service`, `offer-service`, `fraud-detection-service`, `fraud-dashboard` | `frontend`, `reverse-proxy`, `user-service`, `pricing-service`, `feature-flag-service`, `credit-card-order-service`, `background-service`, `loadgen` |
 
 The data and trading tier stays on IBM Z, next to the Triton fraud model, which
-[`fraud-detection/triton.yaml`](https://github.com/mmondics/easytrade/blob/easytrade-2.0-s390x/fraud-detection/triton.yaml)
+[`fraud-detection/triton.yaml`](https://github.com/mmondics/easytrade/blob/main/fraud-detection/triton.yaml)
 also pins to s390x. offer-service is on s390x only because its quay.io image fixes a
 bug that upstream's `2.4.0` still has. loadgen is on: on x86 it can use upstream's Chromium image.
 
@@ -145,4 +145,4 @@ NVIDIA Triton Inference Server, using the IBM Z / LinuxONE on-chip AI accelerato
 reach the model either directly from broker-service, or through a Kafka pipeline with
 fraud-detection-service and a live dashboard, fraud-dashboard. It's off by default. To deploy Triton and turn on either option,
 follow
-[fraud-detection/README.md](https://github.com/mmondics/easytrade/blob/easytrade-2.0-s390x/fraud-detection/README.md).
+[fraud-detection/README.md](https://github.com/mmondics/easytrade/blob/main/fraud-detection/README.md).
