@@ -14,7 +14,7 @@ run on s390x:
 | Service | Change | Why |
 | --- | --- | --- |
 | `db` | Postgres instead of MSSQL | MSSQL has no s390x image. |
-| `broker-service` | Builds on Ubuntu 26.04 and runs on Red Hat `ubi9/dotnet-100-aspnet` | Microsoft's .NET images have no s390x build. `Grpc.Tools` ships `protoc` and the gRPC C# plugin only for x86 and ARM, so the build uses Ubuntu's `protoc` and compiles the C# plugin from the gRPC source. |
+| `broker-service` | Builds on Ubuntu 26.04 and runs on Red Hat `ubi9/dotnet-100-aspnet` | Microsoft's .NET images have no s390x build. `Grpc.Tools` ships `protoc` and the gRPC C# plugin only for x86 and ARM, so the build uses Ubuntu's `protoc` and compiles the C# plugin from the gRPC source. The Confluent.Kafka package has no s390x librdkafka and UBI 9's is too old, so librdkafka is compiled from source on UBI 9. |
 | `credit-card-order-service` | Runtime image `eclipse-temurin:*-jre-resolute` | The Alpine JRE image has no s390x build. |
 | `frontend` | Build stage on `node:*-trixie-slim` | Rollup publishes a native binary for `linux-s390x-gnu` but not `linux-s390x-musl` (Alpine). |
 | `offer-service` | Falls back to a pass-through formatter for generated code | `dprint-node`, which ts-proto uses to format generated code, has no s390x build. The generated code is the same, just not pretty-printed. |
@@ -77,11 +77,21 @@ repositories. For images in the internal registry, remove those per-service
 values instead and set
 `global.image.baseRepository=image-registry.openshift-image-registry.svc:5000/easytrade`.
 
-Expose the app:
+The values file has the chart create an HTTPS route to the app, named `easytrade`
+(`reverse-proxy.route` in the values). Print its address:
 
 ```bash
-oc -n easytrade create route edge easytrade --service=easytrade-reverse-proxy --insecure-policy=Redirect
 oc -n easytrade get route easytrade -o jsonpath='{.spec.host}'
+```
+
+If you created that route yourself with an earlier version of these instructions, the
+next `helm upgrade` stops with `Route "easytrade" ... exists and cannot be imported into
+the current release`. Hand the route to Helm first, then upgrade again:
+
+```bash
+oc -n easytrade label route easytrade app.kubernetes.io/managed-by=Helm
+oc -n easytrade annotate route easytrade \
+  meta.helm.sh/release-name=easytrade meta.helm.sh/release-namespace=easytrade
 ```
 
 Log in as `james_norton` / `pass_james_123`.
@@ -113,7 +123,7 @@ This splits the services like this:
 
 | Runs on s390x (quay.io images) | Runs on amd64 (Dynatrace's upstream `2.4.0` images) |
 | --- | --- |
-| `db-postgres`, `db-adapter`, `broker-service`, `offer-service` | `frontend`, `reverse-proxy`, `user-service`, `pricing-service`, `feature-flag-service`, `credit-card-order-service`, `background-service`, `loadgen` |
+| `db-postgres`, `db-adapter`, `broker-service`, `offer-service`, `fraud-detection-service`, `fraud-dashboard` | `frontend`, `reverse-proxy`, `user-service`, `pricing-service`, `feature-flag-service`, `credit-card-order-service`, `background-service`, `loadgen` |
 
 The data and trading tier stays on IBM Z, next to the Triton fraud model, which
 [`fraud-detection/triton.yaml`](https://github.com/mmondics/easytrade/blob/easytrade-2.0-s390x/fraud-detection/triton.yaml)
@@ -130,7 +140,9 @@ so some s390x images would be scheduled onto x86 nodes.
 
 ## Fraud detection
 
-broker-service can score every quick buy and sell with a fraud detection model running on
-an NVIDIA Triton Inference Server, using the IBM Z / LinuxONE on-chip AI accelerator. It's
-off by default. To deploy Triton and turn it on, follow
+EasyTrade can score every quick buy and sell with a fraud detection model running on an
+NVIDIA Triton Inference Server, using the IBM Z / LinuxONE on-chip AI accelerator. Trades
+reach the model either directly from broker-service, or through a Kafka pipeline with
+fraud-detection-service and a live dashboard, fraud-dashboard. It's off by default. To deploy Triton and turn on either option,
+follow
 [fraud-detection/README.md](https://github.com/mmondics/easytrade/blob/easytrade-2.0-s390x/fraud-detection/README.md).

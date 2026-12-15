@@ -1,0 +1,18 @@
+EasyTrade is deployed in namespace {{ .Release.Namespace }}.
+{{- if .Release.IsInstall }} Give it a few minutes until every service is up.{{ end }}
+{{- if .Capabilities.APIVersions.Has "route.openshift.io/v1/Route" }}
+{{- $rp := index .Values "reverse-proxy" }}
+{{- if and $rp.enabled (dig "route" "enabled" false $rp) }}
+
+Its address:
+  echo "https://$(oc -n {{ .Release.Namespace }} get route {{ dig "route" "name" "easytrade" $rp | default "easytrade" }} -o jsonpath='{.spec.host}')"
+{{- end }}
+{{- $fd := index .Values "fraud-dashboard" }}
+{{- if and $fd.enabled (dig "route" "enabled" false $fd) }}
+
+The fraud dashboard's address:
+  echo "https://$(oc -n {{ .Release.Namespace }} get route {{ dig "route" "name" "fraud-dashboard" $fd | default "fraud-dashboard" }} -o jsonpath='{.spec.host}')"
+{{- end }}
+{{- end }}
+
+Log in as james_norton / pass_james_123.

@@ -37,17 +37,18 @@ background-service:
 broker-service:
   image:
     repository: quay.io/mmondics/easytrade-broker-service
-    # Built with the fraud detection client (src/broker-service/.../FraudDetection).
-    tag: 2.0-s390x-fraud
-  # Fraud detection with the IBM Z / LinuxONE on-chip AI accelerator. Each quick buy and
-  # sell is scored by a model on an NVIDIA Triton Inference Server; the score is logged,
-  # never used to block a trade. Turn it on once Triton is deployed and ready
-  # (see fraud-detection/README.md).
+    # Built with both fraud detection options, both off by default (see
+    # fraud-detection/README.md):
+    #   direct: broker-service calls Triton itself         -> values-fraud-detection-direct.yaml
+    #   Kafka:  broker-service publishes trade events, and
+    #           fraud-detection-service scores them        -> values-fraud-detection-kafka.yaml
+    tag: 2.0-s390x-fraud-kafka
   env:
+    # Direct mode. TRITON_FRAUD_URL is the Triton service in the same namespace;
+    # "fraud_ensemble" scales the raw inputs on the server. To scale them here and call
+    # "fraud_model" directly, set FRAUD_PREPROCESSING to "broker" and use
+    # .../v2/models/fraud_model/versions/1/infer.
     ENABLE_FRAUD_DETECTION: "false"
-    # Triton service in the same namespace. "fraud_ensemble" scales the raw features on
-    # the server; to scale them here and call "fraud_model" directly, set
-    # FRAUD_PREPROCESSING to "broker" and use .../v2/models/fraud_model/versions/1/infer.
     TRITON_FRAUD_URL: "http://svc-triton-accelerated:8000/v2/models/fraud_ensemble/infer"
     FRAUD_PREPROCESSING: "triton"
 
@@ -58,6 +59,16 @@ credit-card-order-service:
 feature-flag-service:
   image:
     repository: quay.io/mmondics/easytrade-feature-flag-service
+
+# Off here; values-fraud-detection-kafka.yaml turns it on once Kafka and Triton are running.
+fraud-detection-service:
+  image:
+    repository: quay.io/mmondics/easytrade-fraud-detection-service
+
+# Off here too; values-fraud-detection-kafka.yaml turns it on.
+fraud-dashboard:
+  image:
+    repository: quay.io/mmondics/easytrade-fraud-dashboard
 
 frontend:
   image:
@@ -74,6 +85,10 @@ pricing-service:
 reverse-proxy:
   image:
     repository: quay.io/mmondics/easytrade-reverse-proxy
+  # The app's address: https://easytrade-<namespace>.<apps domain>
+  route:
+    enabled: true
+    name: easytrade
 
 user-service:
   image:

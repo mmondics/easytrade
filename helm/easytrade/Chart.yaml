@@ -37,6 +37,16 @@ dependencies:
     version: "0.1.0"
     condition: db-adapter.enabled
   - name: app
+    alias: fraud-detection-service
+    repository: "file://./charts/app"
+    version: "0.1.0"
+    condition: fraud-detection-service.enabled
+  - name: app
+    alias: fraud-dashboard
+    repository: "file://./charts/app"
+    version: "0.1.0"
+    condition: fraud-dashboard.enabled
+  - name: app
     alias: feature-flag-service
     repository: "file://./charts/app"
     version: "0.1.0"

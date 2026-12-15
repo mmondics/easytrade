@@ -8,7 +8,8 @@
 #     -f ./helm/easytrade/values-openshift-mixed-arch.yaml
 #
 # The data and trading tier runs on s390x, next to the Triton fraud model:
-#   db-postgres, db-adapter, broker-service, offer-service
+#   db-postgres, db-adapter, broker-service, offer-service, fraud-detection-service,
+#   fraud-dashboard
 # Everything else runs on amd64 from Dynatrace's upstream images.
 #
 # Every image here is built for one architecture, so every service needs a
@@ -27,6 +28,16 @@ db-adapter:
     kubernetes.io/arch: s390x
 
 broker-service:
+  nodeSelector:
+    kubernetes.io/arch: s390x
+
+# Scores trades with Triton, which runs on s390x for the on-chip AI accelerator.
+fraud-detection-service:
+  nodeSelector:
+    kubernetes.io/arch: s390x
+
+# Only built for s390x, like fraud-detection-service.
+fraud-dashboard:
   nodeSelector:
     kubernetes.io/arch: s390x
 

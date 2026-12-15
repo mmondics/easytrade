@@ -278,6 +278,74 @@ feature-flag-service:
     enabled: true
     port: 8080
 
+# Scores trade events from Kafka with the fraud detection model on NVIDIA Triton and
+# publishes the scores back to Kafka. Off by default: it needs a Kafka cluster and Triton.
+# See fraud-detection/README.md (option B) and helm/easytrade/values-fraud-detection-kafka.yaml.
+fraud-detection-service:
+  enabled: false
+  env:
+    KAFKA_BOOTSTRAP_SERVERS: ""
+    KAFKA_TRADES_TOPIC: "easytrade.trades"
+    KAFKA_FRAUD_SCORES_TOPIC: "easytrade.fraud-scores"
+    KAFKA_CONSUMER_GROUP: "fraud-detection-service"
+    TRITON_FRAUD_URL: ""
+    FRAUD_PREPROCESSING: "triton"
+  livenessProbe:
+    httpGet:
+      path: /livez
+      port: http
+    initialDelaySeconds: 15
+    periodSeconds: 10
+  readinessProbe:
+    httpGet:
+      path: /readyz
+      port: http
+    initialDelaySeconds: 5
+    periodSeconds: 5
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  service:
+    enabled: true
+    port: 8080
+
+# Live web dashboard of the Kafka fraud detection pipeline: reads the trades and fraud
+# scores topics, no consumer group. values-fraud-detection-kafka.yaml turns it on.
+fraud-dashboard:
+  enabled: false
+  env:
+    KAFKA_BOOTSTRAP_SERVERS: ""
+    KAFKA_TRADES_TOPIC: "easytrade.trades"
+    KAFKA_FRAUD_SCORES_TOPIC: "easytrade.fraud-scores"
+    DASHBOARD_HISTORY: "1h"
+    FLAG_THRESHOLD: "0.7"
+  livenessProbe:
+    httpGet:
+      path: /livez
+      port: http
+    initialDelaySeconds: 15
+    periodSeconds: 10
+  readinessProbe:
+    httpGet:
+      path: /readyz
+      port: http
+    initialDelaySeconds: 5
+    periodSeconds: 5
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  service:
+    enabled: true
+    port: 8080
+
 frontend:
   enabled: true
   livenessProbe:

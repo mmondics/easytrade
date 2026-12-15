@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EasyTrade fraud dashboard</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%23257de0'/%3E%3Cpath d='M4 9.5l2.5-3 2 2L12 5' stroke='white' stroke-width='1.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+  :root {
+    color-scheme: light;
+    --plane: #f9f9f9;
+    --surface: #ffffff;
+    --ink: #191919;
+    --ink-2: #666666;
+    --grid: #e7e7e7;
+    --axis: #c2c2c2;
+    --border: rgba(11, 11, 11, 0.10);
+    --wash: rgba(11, 11, 11, 0.04);
+    --buy: #257de0;
+    --sell: #f47230;
+    --accent-track: #cce3fd;
+    --critical: #dc3c3d;
+    --critical-track: #f8d3d3;
+    --critical-wash: rgba(220, 60, 61, 0.07);
+    --good: #0aac23;
+    --warning: #fbb315;
+    --new-row: rgba(37, 125, 224, 0.12);
+    --shadow: 0 1px 2px rgba(11, 11, 11, 0.04), 0 2px 8px rgba(11, 11, 11, 0.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --plane: #0b0b0b;
+      --surface: #191919;
+      --ink: #efefef;
+      --ink-2: #9c9c9c;
+      --grid: #303030;
+      --axis: #474747;
+      --border: rgba(255, 255, 255, 0.10);
+      --wash: rgba(255, 255, 255, 0.05);
+      --buy: #338ced;
+      --sell: #e76624;
+      --accent-track: #1f3550;
+      --critical-track: #4a2323;
+      --critical-wash: rgba(220, 60, 61, 0.12);
+      --new-row: rgba(51, 140, 237, 0.18);
+      --shadow: none;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--plane);
+    color: var(--ink);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 1240px; margin: 0 auto; padding: 28px 24px 48px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: 15px; font-weight: 600; margin: 0; }
+  p { margin: 0; }
+  .sub { color: var(--ink-2); }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+
+  /* Header */
+  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+  header .sub { margin-top: 4px; }
+  .status { display: flex; align-items: center; gap: 10px; color: var(--ink-2); font-size: 13px; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: var(--ink); font-weight: 500; box-shadow: var(--shadow); }
+  .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-2); }
+  .pill.live .dot { background: var(--good); box-shadow: 0 0 0 0 rgba(10, 172, 35, 0.5); animation: breathe 2.4s ease-out infinite; }
+  .pill.down .dot { background: var(--warning); }
+  @keyframes breathe { 0% { box-shadow: 0 0 0 0 rgba(10, 172, 35, 0.45); } 70% { box-shadow: 0 0 0 7px rgba(10, 172, 35, 0); } 100% { box-shadow: 0 0 0 0 rgba(10, 172, 35, 0); } }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); padding: 18px 20px; }
+  .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+  .card-head .sub { font-size: 13px; }
+
+  /* Where the data comes from */
+  .source { margin-bottom: 16px; }
+  .flow { display: flex; align-items: stretch; gap: 0; overflow-x: auto; padding: 4px 2px 6px; }
+  .node { flex: 1 1 0; min-width: 128px; display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--plane); position: relative; }
+  .node .icon { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--surface); border: 1px solid var(--border); }
+  .node .icon svg { width: 16px; height: 16px; stroke: var(--ink); fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .node .name { font-weight: 600; font-size: 13px; }
+  .node .role { color: var(--ink-2); font-size: 12px; line-height: 1.35; }
+  .node.topic { background: var(--surface); border-style: dashed; border-color: var(--axis); }
+  .node.topic .name { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+  .node .count { margin-top: auto; font-size: 12px; color: var(--ink-2); }
+  .node .count strong { color: var(--ink); font-size: 15px; font-weight: 600; }
+  .node.here { border: 1.5px solid var(--buy); }
+  .node.pulse::after { content: ""; position: absolute; inset: -1px; border-radius: 10px; border: 2px solid var(--buy); opacity: 0; animation: ping 0.9s ease-out; pointer-events: none; }
+  @keyframes ping { 0% { opacity: 0.7; } 100% { opacity: 0; } }
+  .arrow { flex: 0 0 26px; display: grid; place-items: center; color: var(--axis); }
+  .arrow svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .explain { margin-top: 14px; color: var(--ink-2); font-size: 13px; max-width: 980px; }
+  .explain strong { color: var(--ink); font-weight: 600; }
+  .explain code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; color: var(--ink); background: var(--wash); padding: 1px 5px; border-radius: 4px; }
+
+  /* Stat tiles */
+  .tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+  .tile .label { color: var(--ink-2); font-size: 13px; }
+  .tile .value { font-size: 30px; font-weight: 600; letter-spacing: -0.01em; margin: 4px 0 2px; display: flex; align-items: center; gap: 8px; }
+  .tile .note { color: var(--ink-2); font-size: 12.5px; }
+  .tile .value .flag-icon { width: 20px; height: 20px; }
+
+  /* Charts */
+  .row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
+  .chart { position: relative; }
+  .chart svg { display: block; width: 100%; overflow: visible; }
+  .chart svg:focus { outline: none; }
+  .chart svg:focus-visible { outline: 2px solid var(--buy); outline-offset: 4px; border-radius: 4px; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--ink-2); font-size: 12.5px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .key { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .key.rect { border-radius: 2px; }
+  .key.ring { background: var(--surface) !important; border: 2px solid var(--ink-2); }
+  .tick { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .ref-label { fill: var(--ink-2); font-size: 11px; font-weight: 500; }
+  .cap-label { fill: var(--ink); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .empty { fill: var(--ink-2); font-size: 13px; }
+  .head-tools { display: flex; gap: 14px; align-items: center; }
+  .toggle { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--ink-2); font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 6px; cursor: pointer; }
+  .toggle:hover { background: var(--wash); color: var(--ink); }
+  .toggle[aria-pressed="true"] { color: var(--ink); background: var(--wash); }
+  .table-view { display: none; max-height: 280px; overflow: auto; }
+  .chart.as-table svg { display: none; }
+  .chart.as-table .table-view { display: block; }
+
+  /* Tooltip */
+  .tooltip { position: fixed; z-index: 10; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12); min-width: 150px; opacity: 0; transition: opacity 80ms; }
+  .tooltip.show { opacity: 1; }
+  .tooltip .tt-value { font-size: 15px; font-weight: 600; }
+  .tooltip .tt-row { display: flex; align-items: center; gap: 6px; color: var(--ink-2); margin-top: 2px; }
+  .tooltip .tt-row b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tooltip .line-key { width: 10px; height: 2px; border-radius: 1px; display: inline-block; }
+
+  /* Tables */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 500; color: var(--ink-2); font-size: 12px; padding: 0 10px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; position: sticky; top: 0; background: var(--surface); }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover td { background: var(--wash); }
+  tr.flagged td { background: var(--critical-wash); }
+  tr.fresh td { animation: fresh 2.5s ease-out; }
+  @keyframes fresh { from { background: var(--new-row); } }
+  .dir { display: inline-flex; align-items: center; gap: 6px; }
+  .id { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; color: var(--ink-2); }
+  .meter { display: inline-flex; align-items: center; gap: 8px; }
+  .meter .track { display: block; width: 64px; height: 6px; border-radius: 3px; background: var(--accent-track); overflow: hidden; }
+  .meter .fill { display: block; height: 100%; border-radius: 3px; background: var(--buy); }
+  .meter.high .track { background: var(--critical-track); }
+  .meter.high .fill { background: var(--critical); }
+  .meter b { font-weight: 600; font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; }
+  .badge { display: inline-flex; align-items: center; gap: 5px; font-weight: 500; }
+  .flag-icon { width: 14px; height: 14px; flex: none; }
+  .muted { color: var(--ink-2); }
+  .recent-wrap { max-height: 520px; overflow: auto; }
+  .placeholder { color: var(--ink-2); text-align: center; padding: 28px 0; }
+  footer { margin-top: 18px; color: var(--ink-2); font-size: 12px; text-align: center; }
+
+  @media (max-width: 1000px) {
+    .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .row { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pill.live .dot, .node.pulse::after, tr.fresh td { animation: none; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="flag" viewBox="0 0 16 16">
+      <path d="M8 1.5 15 14H1z" fill="#dc3c3d"/>
+      <path d="M8 6v3.6" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>
+      <circle cx="8" cy="11.7" r="0.95" fill="#fff"/>
+    </symbol>
+  </defs>
+</svg>
+
+<main>
+  <header>
+    <div>
+      <h1>Fraud detection, live</h1>
+      <p class="sub">Every EasyTrade quick buy and sell, scored by a neural network on the IBM&nbsp;Z on-chip AI accelerator.</p>
+    </div>
+    <div class="status">
+      <span id="updated"></span>
+      <span id="conn" class="pill"><span class="dot"></span><span id="conn-text">Connecting…</span></span>
+    </div>
+  </header>
+
+  <section class="card source" aria-labelledby="source-title">
+    <div class="card-head">
+      <h2 id="source-title">Where this data comes from</h2>
+      <span class="sub mono" id="bootstrap"></span>
+    </div>
+    <div class="flow" role="list">
+      <div class="node" role="listitem">
+        <div class="icon"><svg viewBox="0 0 16 16"><path d="M2 12.5 6 8l3 3 5-6"/><path d="M10 5h4v4"/></svg></div>
+        <div class="name">broker-service</div>
+        <div class="role">Places each buy or sell, then publishes it as a trade event.</div>
+      </div>
+      <div class="arrow" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 8h11M9 4l4 4-4 4"/></svg></div>
+      <div class="node topic" role="listitem" id="node-trades">
+        <div class="icon"><svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="3" rx="1"/><rect x="2.5" y="6.5" width="11" height="3" rx="1"/><rect x="2.5" y="10.5" width="11" height="3" rx="1"/></svg></div>
+        <div class="name" id="trades-topic">easytrade.<wbr>trades</div>
+        <div class="role">Kafka topic</div>
+        <div class="count"><strong id="trades-count">0</strong> messages read</div>
+      </div>
+      <div class="arrow" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 8h11M9 4l4 4-4 4"/></svg></div>
+      <div class="node" role="listitem">
+        <div class="icon"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg></div>
+        <div class="name">fraud-detection-service</div>
+        <div class="role">Turns each trade into 9 model inputs and asks Triton for a score.</div>
+      </div>
+      <div class="arrow" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 6h12M11 3l3 3M14 10H2M5 13l-3-3"/></svg></div>
+      <div class="node" role="listitem">
+        <div class="icon"><svg viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/><path d="M6 1.5v2M10 1.5v2M6 12.5v2M10 12.5v2M1.5 6h2M1.5 10h2M12.5 6h2M12.5 10h2"/></svg></div>
+        <div class="name">Triton on IBM&nbsp;Z</div>
+        <div class="role">Runs the model on the on-chip AI accelerator; returns 0 (normal) to 1 (suspicious).</div>
+      </div>
+      <div class="arrow" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 8h11M9 4l4 4-4 4"/></svg></div>
+      <div class="node topic" role="listitem" id="node-scores">
+        <div class="icon"><svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="3" rx="1"/><rect x="2.5" y="6.5" width="11" height="3" rx="1"/><rect x="2.5" y="10.5" width="11" height="3" rx="1"/></svg></div>
+        <div class="name" id="scores-topic">easytrade.<wbr>fraud-scores</div>
+        <div class="role">Kafka topic</div>
+        <div class="count"><strong id="scores-count">0</strong> messages read</div>
+      </div>
+      <div class="arrow" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 8h11M9 4l4 4-4 4"/></svg></div>
+      <div class="node here" role="listitem">
+        <div class="icon"><svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M4 10.5V8M7 10.5V6M10 10.5V7.5M12.5 10.5V5.5"/></svg></div>
+        <div class="name">This dashboard</div>
+        <div class="role">Reads both topics, matches each trade to its score, and draws them.</div>
+      </div>
+    </div>
+    <p class="explain" id="explain">
+      This page reads the two Kafka topics directly. It doesn't call EasyTrade or Triton, and it writes nothing.
+      Each trade is matched to its score by account, instrument, direction and time, so failed trades, which have
+      no trade ID, are matched too. It shows the <strong id="window-text">last hour</strong>, and re-reads that much
+      from Kafka whenever it restarts. A trade is <strong>flagged</strong> when its score is
+      <strong id="threshold-text">0.70</strong> or more.
+    </p>
+  </section>
+
+  <section class="tiles" aria-label="Summary">
+    <div class="card tile"><div class="label" id="tile-trades-label">Trades, last hour</div><div class="value" id="tile-trades">0</div><div class="note" id="tile-trades-note">&nbsp;</div></div>
+    <div class="card tile"><div class="label">Scored</div><div class="value" id="tile-scored">0</div><div class="note" id="tile-scored-note">&nbsp;</div></div>
+    <div class="card tile"><div class="label">Flagged</div><div class="value" id="tile-flagged">0</div><div class="note" id="tile-flagged-note">&nbsp;</div></div>
+    <div class="card tile"><div class="label">Average score</div><div class="value" id="tile-avg">–</div><div class="note" id="tile-avg-note">&nbsp;</div></div>
+    <div class="card tile"><div class="label">Trade to score</div><div class="value" id="tile-delay">–</div><div class="note">median time through the pipeline</div></div>
+  </section>
+
+  <div class="row">
+    <section class="card chart" id="scatter-card" aria-labelledby="scatter-title">
+      <div class="card-head">
+        <div>
+          <h2 id="scatter-title">Fraud score of each trade</h2>
+          <p class="sub">One dot per trade. Hover for details.</p>
+        </div>
+        <div class="head-tools">
+          <div class="legend"><span><i class="key" style="background:var(--buy)"></i>Buy</span><span><i class="key" style="background:var(--sell)"></i>Sell</span><span><i class="key ring"></i>Failed trade</span></div>
+          <button class="toggle" aria-pressed="false" data-chart="scatter-card">Table</button>
+        </div>
+      </div>
+      <svg id="scatter" height="300" tabindex="0" role="img" aria-label="Fraud score of each trade over time"></svg>
+      <div class="table-view" id="scatter-table"></div>
+    </section>
+
+    <section class="card chart" id="hist-card" aria-labelledby="hist-title">
+      <div class="card-head">
+        <div>
+          <h2 id="hist-title">How scores are spread</h2>
+          <p class="sub">Trades per score range.</p>
+        </div>
+        <div class="head-tools">
+          <div class="legend"><span><i class="key rect" style="background:var(--buy)"></i>Buy</span><span><i class="key rect" style="background:var(--sell)"></i>Sell</span></div>
+          <button class="toggle" aria-pressed="false" data-chart="hist-card">Table</button>
+        </div>
+      </div>
+      <svg id="hist" height="300" role="img" aria-label="Number of trades in each score range"></svg>
+      <div class="table-view" id="hist-table"></div>
+    </section>
+  </div>
+
+  <section class="card chart" id="rate-card" aria-labelledby="rate-title" style="margin-bottom:16px">
+    <div class="card-head">
+      <div>
+        <h2 id="rate-title">Trades per minute</h2>
+        <p class="sub">Read from <span class="mono" id="rate-topic">easytrade.trades</span>, including failed trades.</p>
+      </div>
+      <div class="head-tools">
+        <div class="legend"><span><i class="key rect" style="background:var(--buy)"></i>Buy</span><span><i class="key rect" style="background:var(--sell)"></i>Sell</span></div>
+        <button class="toggle" aria-pressed="false" data-chart="rate-card">Table</button>
+      </div>
+    </div>
+    <svg id="rate" height="170" role="img" aria-label="Trades per minute"></svg>
+    <div class="table-view" id="rate-table"></div>
+  </section>
+
+  <section class="card" aria-labelledby="recent-title">
+    <div class="card-head">
+      <div>
+        <h2 id="recent-title">Latest trades</h2>
+        <p class="sub">Newest first. Hover a row to see the Kafka messages it came from.</p>
+      </div>
+    </div>
+    <div class="recent-wrap">
+      <table>
+        <thead><tr>
+          <th>Time</th><th>Direction</th><th>Account</th><th>Instrument</th>
+          <th class="num">Quantity</th><th class="num">Price</th><th class="num">Value</th>
+          <th>Outcome</th><th>Fraud score</th><th>Flag</th>
+        </tr></thead>
+        <tbody id="recent"></tbody>
+      </table>
+      <div class="placeholder" id="recent-empty">No trades yet. Buy or sell something in EasyTrade and it shows up here within a second or two.</div>
+    </div>
+  </section>
+
+  <footer>EasyTrade fraud dashboard · reads Kafka only · times are your local time</footer>
+</main>
+
+<div class="tooltip" id="tooltip" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+
+// ---- State --------------------------------------------------------------------------
+
+const state = {
+  rows: new Map(),       // key -> row from the server
+  threshold: 0.7,
+  historyMs: 3600e3,
+  tradesTopic: "easytrade.trades",
+  scoresTopic: "easytrade.fraud-scores",
+  fresh: new Set(),      // keys that just arrived, for the row highlight
+  lastMessage: null,
+};
+
+const $ = (id) => document.getElementById(id);
+const SVGNS = "http://www.w3.org/2000/svg";
+const nf = new Intl.NumberFormat();
+const money = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const clockFmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+
+function el(tag, attrs, parent, text) {
+  const n = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (text !== undefined) n.textContent = text;
+  if (parent) parent.appendChild(n);
+  return n;
+}
+function h(tag, attrs, parent, text) {
+  const n = document.createElement(tag);
+  for (const k in attrs || {}) {
+    if (k === "class") n.className = attrs[k]; else n.setAttribute(k, attrs[k]);
+  }
+  if (text !== undefined) n.textContent = text;
+  if (parent) parent.appendChild(n);
+  return n;
+}
+function flagIcon(parent, cls) {
+  const s = el("svg", { class: cls || "flag-icon", viewBox: "0 0 16 16", "aria-hidden": "true" }, parent);
+  el("use", { href: "#flag" }, s);
+  return s;
+}
+const color = (dir) => dir === "buy" ? "var(--buy)" : "var(--sell)";
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+// First and last 4 characters: EasyTrade's instrument IDs differ only at the end.
+const shortId = (id) => (id && id.length > 12 ? `${id.slice(0, 4)}…${id.slice(-4)}` : id || "");
+const fmtScore = (s) => s.toFixed(2);
+const isFlagged = (r) => r.score !== null && r.score >= state.threshold;
+
+function windowText(ms) {
+  const min = Math.round(ms / 60000);
+  if (min === 60) return "last hour";
+  if (min % 60 === 0) return `last ${min / 60} hours`;
+  return `last ${min} minutes`;
+}
+
+// Rows inside the window, oldest first.
+function currentRows() {
+  const cutoff = Date.now() - state.historyMs;
+  const out = [];
+  for (const r of state.rows.values()) {
+    if (r.t >= cutoff) out.push(r);
+  }
+  out.sort((a, b) => a.t - b.t);
+  return out;
+}
+
+function prepare(row) {
+  row.t = Date.parse(row.tradeTime);
+  row.scoredT = row.scoredAt ? Date.parse(row.scoredAt) : null;
+  return row;
+}
+
+// ---- Tooltip ------------------------------------------------------------------------
+
+const tooltip = $("tooltip");
+function showTooltip(x, y, build) {
+  tooltip.replaceChildren();
+  build(tooltip);
+  tooltip.classList.add("show");
+  const r = tooltip.getBoundingClientRect();
+  let left = x + 14, top = y + 14;
+  if (left + r.width > window.innerWidth - 8) left = x - r.width - 14;
+  if (top + r.height > window.innerHeight - 8) top = y - r.height - 14;
+  tooltip.style.left = `${Math.max(8, left)}px`;
+  tooltip.style.top = `${Math.max(8, top)}px`;
+}
+function hideTooltip() { tooltip.classList.remove("show"); }
+function ttRow(parent, keyColor, label, value) {
+  const row = h("div", { class: "tt-row" }, parent);
+  if (keyColor) h("i", { class: "line-key", style: `background:${keyColor}` }, row);
+  row.appendChild(document.createTextNode(label + " "));
+  if (value !== undefined) h("b", {}, row, value);
+  return row;
+}
+
+// ---- Axes helpers -------------------------------------------------------------------
+
+function niceMax(v) {
+  if (v <= 4) return Math.max(1, Math.ceil(v));
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
+  return 10 * p;
+}
+function countTicks(max) {
+  const step = max <= 4 ? 1 : max / 4;
+  const out = [];
+  for (let v = 0; v <= max + 1e-9; v += step) out.push(v);
+  return out;
+}
+function timeTicks(from, to, width) {
+  const span = to - from;
+  const want = Math.max(2, Math.floor(width / 110));
+  const steps = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440].map((m) => m * 60000);
+  const step = steps.find((s) => span / s <= want) || steps[steps.length - 1];
+  const out = [];
+  for (let t = Math.ceil(from / step) * step; t <= to; t += step) out.push(t);
+  return out;
+}
+function gridY(svg, m, w, y, ticks, fmt) {
+  for (const v of ticks) {
+    const yy = y(v);
+    el("line", { x1: m.l, x2: w - m.r, y1: yy, y2: yy, stroke: v === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1, "shape-rendering": "crispEdges" }, svg);
+    el("text", { x: m.l - 8, y: yy + 4, "text-anchor": "end", class: "tick" }, svg, fmt(v));
+  }
+}
+// A bar with a 4px rounded data end, square at the baseline.
+function barPath(x, y, w, hgt, round) {
+  if (hgt <= 0) return "";
+  const r = round ? Math.min(4, hgt, w / 2) : 0;
+  return `M${x},${y + hgt}V${y + r}` + (r ? `Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}` : `H${x + w}`) + `V${y + hgt}Z`;
+}
+function emptyNote(svg, w, hgt, text) {
+  el("text", { x: w / 2, y: hgt / 2, "text-anchor": "middle", class: "empty" }, svg, text);
+}
+function tableView(container, head, rows) {
+  container.replaceChildren();
+  const t = h("table", {}, container);
+  const tr = h("tr", {}, h("thead", {}, t));
+  head.forEach((c, i) => h("th", i ? { class: "num" } : {}, tr, c));
+  const body = h("tbody", {}, t);
+  for (const r of rows) {
+    const row = h("tr", {}, body);
+    r.forEach((c, i) => h("td", i ? { class: "num" } : {}, row, c));
+  }
+  if (!rows.length) h("td", { colspan: head.length, class: "muted" }, h("tr", {}, body), "No data yet.");
+}
+
+// ---- Scatter: score of each trade over time -----------------------------------------
+
+let scatterPoints = [];
+let scatterFocus = -1;
+
+function drawScatter(rows) {
+  const svg = $("scatter");
+  const w = svg.clientWidth || 700, hgt = 300;
+  const m = { l: 38, r: 12, t: 12, b: 26 };
+  svg.replaceChildren();
+  svg.setAttribute("viewBox", `0 0 ${w} ${hgt}`);
+  const to = Date.now(), from = to - state.historyMs;
+  const x = (t) => m.l + (t - from) / (to - from) * (w - m.l - m.r);
+  const y = (v) => m.t + (1 - v) * (hgt - m.t - m.b);
+
+  gridY(svg, m, w, y, [0, 0.25, 0.5, 0.75, 1], (v) => v.toFixed(2));
+  for (const t of timeTicks(from, to, w - m.l - m.r)) {
+    el("text", { x: x(t), y: hgt - 6, "text-anchor": "middle", class: "tick" }, svg, clockFmt.format(t));
+  }
+
+  // Flag threshold reference line, over the grid and under the dots.
+  const ty = y(state.threshold);
+  el("line", { x1: m.l, x2: w - m.r, y1: ty, y2: ty, stroke: "var(--ink-2)", "stroke-width": 1.5, "stroke-dasharray": "6 4" }, svg);
+  el("text", { x: w - m.r, y: ty - 6, "text-anchor": "end", class: "ref-label" }, svg, `Flag threshold ${fmtScore(state.threshold)}`);
+
+  const scored = rows.filter((r) => r.score !== null);
+  scatterPoints = scored.map((r) => ({ r, px: x(r.t), py: y(r.score) }));
+  const g = el("g", {}, svg);
+  for (const p of scatterPoints) {
+    if (p.r.succeeded) {
+      el("circle", { cx: p.px, cy: p.py, r: 4.5, fill: color(p.r.direction), stroke: "var(--surface)", "stroke-width": 2 }, g);
+    } else {
+      el("circle", { cx: p.px, cy: p.py, r: 4.5, fill: "var(--surface)", stroke: color(p.r.direction), "stroke-width": 2 }, g);
+    }
+  }
+  if (!scored.length) emptyNote(svg, w, hgt / 1.1, "Waiting for scored trades…");
+
+  const hl = el("circle", { r: 7.5, fill: "none", stroke: "var(--ink)", "stroke-width": 1.5, visibility: "hidden" }, svg);
+  svg._highlight = hl;
+
+  // Table view twin.
+  tableView($("scatter-table"), ["Time", "Direction", "Outcome", "Score"],
+    scored.slice().reverse().map((r) => [timeFmt.format(r.t), cap(r.direction), r.succeeded ? "Placed" : "Failed", fmtScore(r.score)]));
+}
+
+function scatterTooltip(p, cx, cy) {
+  const svg = $("scatter");
+  svg._highlight.setAttribute("cx", p.px);
+  svg._highlight.setAttribute("cy", p.py);
+  svg._highlight.setAttribute("visibility", "visible");
+  showTooltip(cx, cy, (t) => {
+    h("div", { class: "tt-value" }, t, `Score ${fmtScore(p.r.score)}`);
+    ttRow(t, color(p.r.direction), `${cap(p.r.direction)}${p.r.traded ? ` ${nf.format(p.r.quantity)} × ${money.format(p.r.price)}` : ""}`);
+    ttRow(t, null, p.r.succeeded ? "Trade placed" : `Trade failed${p.r.failureReason ? ` (${p.r.failureReason})` : ""}`);
+    ttRow(t, null, timeFmt.format(p.r.t));
+    if (isFlagged(p.r)) {
+      const f = ttRow(t, null, "");
+      flagIcon(f);
+      f.appendChild(document.createTextNode(" Flagged"));
+    }
+  });
+}
+function clearScatterHover() {
+  const svg = $("scatter");
+  if (svg._highlight) svg._highlight.setAttribute("visibility", "hidden");
+  hideTooltip();
+}
+$("scatter").addEventListener("pointermove", (ev) => {
+  const svg = ev.currentTarget, box = svg.getBoundingClientRect();
+  const mx = ev.clientX - box.left, my = ev.clientY - box.top;
+  let best = null, bestD = 24 * 24;
+  for (const p of scatterPoints) {
+    const d = (p.px - mx) ** 2 + (p.py - my) ** 2;
+    if (d < bestD) { bestD = d; best = p; }
+  }
+  if (best) scatterTooltip(best, ev.clientX, ev.clientY); else clearScatterHover();
+});
+$("scatter").addEventListener("pointerleave", clearScatterHover);
+$("scatter").addEventListener("keydown", (ev) => {
+  if (!scatterPoints.length || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(ev.key)) return;
+  ev.preventDefault();
+  const n = scatterPoints.length;
+  if (ev.key === "ArrowLeft") scatterFocus = scatterFocus <= 0 ? 0 : scatterFocus - 1;
+  else if (ev.key === "ArrowRight") scatterFocus = scatterFocus < 0 ? n - 1 : Math.min(n - 1, scatterFocus + 1);
+  else scatterFocus = ev.key === "Home" ? 0 : n - 1;
+  const p = scatterPoints[scatterFocus], box = $("scatter").getBoundingClientRect();
+  scatterTooltip(p, box.left + p.px, box.top + p.py);
+});
+$("scatter").addEventListener("blur", () => { scatterFocus = -1; clearScatterHover(); });
+
+// ---- Stacked columns, shared by the histogram and trades per minute -----------------
+
+function drawStacked(svg, buckets, opts) {
+  const w = svg.clientWidth || 400, hgt = opts.height;
+  const m = { l: 38, r: 12, t: opts.capLabels ? 18 : 10, b: 26 };
+  svg.replaceChildren();
+  svg.setAttribute("viewBox", `0 0 ${w} ${hgt}`);
+  const n = buckets.length;
+  const slot = (w - m.l - m.r) / n;
+  const bw = Math.max(2, Math.min(24, slot - Math.min(8, slot * 0.35)));
+  const maxV = niceMax(Math.max(1, ...buckets.map((b) => b.buy + b.sell)));
+  const y = (v) => m.t + (1 - v / maxV) * (hgt - m.t - m.b);
+  gridY(svg, m, w, y, countTicks(maxV), (v) => compact.format(v));
+
+  opts.xLabels(svg, m, w, hgt, slot);
+  if (opts.reference) opts.reference(svg, m, w, hgt, slot);
+
+  const hits = el("g", {}, svg);
+  buckets.forEach((b, i) => {
+    const x0 = m.l + i * slot + (slot - bw) / 2;
+    const base = y(0);
+    const buyH = base - y(b.buy), sellH = base - y(b.sell);
+    const gap = b.buy && b.sell ? 2 : 0;
+    if (b.buy) el("path", { d: barPath(x0, base - buyH, bw, buyH, !b.sell), fill: "var(--buy)" }, svg);
+    if (b.sell) el("path", { d: barPath(x0, base - buyH - gap - sellH, bw, sellH, true), fill: "var(--sell)" }, svg);
+    const total = b.buy + b.sell;
+    if (opts.capLabels && total) {
+      el("text", { x: x0 + bw / 2, y: y(total) - gap - 5, "text-anchor": "middle", class: "cap-label" }, svg, compact.format(total));
+    }
+    // Hit target: the whole column slot, taller than the mark.
+    const hit = el("rect", { x: m.l + i * slot, y: m.t, width: slot, height: hgt - m.t - m.b, fill: "transparent" }, hits);
+    hit.addEventListener("pointermove", (ev) => {
+      hit.setAttribute("fill", "var(--wash)");
+      showTooltip(ev.clientX, ev.clientY, (t) => {
+        h("div", { class: "tt-value" }, t, `${nf.format(total)} ${total === 1 ? "trade" : "trades"}`);
+        ttRow(t, null, b.label);
+        ttRow(t, "var(--buy)", "Buy", nf.format(b.buy));
+        ttRow(t, "var(--sell)", "Sell", nf.format(b.sell));
+        if (b.extra) b.extra(t);
+      });
+    });
+    hit.addEventListener("pointerleave", () => { hit.setAttribute("fill", "transparent"); hideTooltip(); });
+  });
+  svg.appendChild(hits);
+}
+
+function drawHistogram(rows) {
+  const scored = rows.filter((r) => r.score !== null);
+  const buckets = Array.from({ length: 10 }, (_, i) => ({
+    buy: 0, sell: 0,
+    label: `Score ${(i / 10).toFixed(1)}–${((i + 1) / 10).toFixed(1)}`,
+  }));
+  for (const r of scored) {
+    const i = Math.min(9, Math.floor(r.score * 10));
+    buckets[i][r.direction] += 1;
+  }
+  const svg = $("hist");
+  drawStacked(svg, buckets, {
+    height: 300,
+    capLabels: true,
+    xLabels: (svg, m, w, hgt, slot) => {
+      for (let i = 0; i <= 10; i += 2) {
+        el("text", { x: m.l + i * slot, y: hgt - 6, "text-anchor": "middle", class: "tick" }, svg, (i / 10).toFixed(1));
+      }
+    },
+    reference: (svg, m, w, hgt, slot) => {
+      const x = m.l + state.threshold * 10 * slot;
+      el("line", { x1: x, x2: x, y1: m.t - 6, y2: hgt - m.b, stroke: "var(--ink-2)", "stroke-width": 1.5, "stroke-dasharray": "6 4" }, svg);
+      el("text", { x: x - 4, y: m.t - 8, "text-anchor": "end", class: "ref-label" }, svg, `Flag ${fmtScore(state.threshold)}`);
+    },
+  });
+  if (!scored.length) emptyNote(svg, svg.clientWidth || 400, 270, "Waiting for scored trades…");
+  tableView($("hist-table"), ["Score range", "Buy", "Sell", "Total"],
+    buckets.map((b) => [b.label.replace("Score ", ""), nf.format(b.buy), nf.format(b.sell), nf.format(b.buy + b.sell)]));
+}
+
+function drawRate(rows) {
+  const minute = 60000;
+  const end = Math.floor(Date.now() / minute) * minute;
+  const start = end - Math.max(1, Math.round(state.historyMs / minute) - 1) * minute;
+  const n = Math.round((end - start) / minute) + 1;
+  const buckets = Array.from({ length: n }, (_, i) => {
+    const t = start + i * minute;
+    return { t, buy: 0, sell: 0, failed: 0, flagged: 0, label: `${clockFmt.format(t)}–${clockFmt.format(t + minute)}` };
+  });
+  for (const r of rows) {
+    if (!r.traded && r.score === null) continue;
+    const i = Math.floor((r.t - start) / minute);
+    if (i < 0 || i >= n) continue;
+    const b = buckets[i];
+    b[r.direction] += 1;
+    if (!r.succeeded) b.failed += 1;
+    if (isFlagged(r)) b.flagged += 1;
+  }
+  for (const b of buckets) {
+    b.extra = (t) => {
+      ttRow(t, null, "Failed", nf.format(b.failed));
+      ttRow(t, null, "Flagged", nf.format(b.flagged));
+    };
+  }
+  const svg = $("rate");
+  drawStacked(svg, buckets, {
+    height: 170,
+    capLabels: false,
+    xLabels: (svg, m, w, hgt, slot) => {
+      for (const t of timeTicks(start, end + minute, w - m.l - m.r)) {
+        const i = (t - start) / minute;
+        if (i < 0 || i > n) continue;
+        el("text", { x: m.l + i * slot, y: hgt - 6, "text-anchor": "middle", class: "tick" }, svg, clockFmt.format(t));
+      }
+    },
+  });
+  tableView($("rate-table"), ["Minute", "Buy", "Sell", "Failed", "Flagged"],
+    buckets.filter((b) => b.buy + b.sell).reverse().map((b) => [b.label, nf.format(b.buy), nf.format(b.sell), nf.format(b.failed), nf.format(b.flagged)]));
+}
+
+// ---- Tiles --------------------------------------------------------------------------
+
+function drawTiles(rows) {
+  const traded = rows.filter((r) => r.traded);
+  const scored = rows.filter((r) => r.score !== null);
+  const flagged = scored.filter(isFlagged);
+  const buys = traded.filter((r) => r.direction === "buy").length;
+  const failed = traded.filter((r) => !r.succeeded).length;
+  const waiting = traded.filter((r) => r.score === null).length;
+
+  $("tile-trades-label").textContent = `Trades, ${windowText(state.historyMs)}`;
+  $("tile-trades").textContent = nf.format(traded.length);
+  $("tile-trades-note").textContent = traded.length
+    ? `${nf.format(buys)} buy · ${nf.format(traded.length - buys)} sell · ${nf.format(failed)} failed` : "None yet";
+
+  $("tile-scored").textContent = nf.format(scored.length);
+  $("tile-scored-note").textContent = waiting ? `${nf.format(waiting)} waiting for a score` : (scored.length ? "Every trade scored" : "None yet");
+
+  const fv = $("tile-flagged");
+  fv.replaceChildren();
+  if (flagged.length) flagIcon(fv);
+  fv.appendChild(document.createTextNode(nf.format(flagged.length)));
+  $("tile-flagged-note").textContent = scored.length
+    ? `${(flagged.length / scored.length * 100).toFixed(flagged.length && flagged.length < scored.length / 100 ? 1 : 0)}% of scored · score ≥ ${fmtScore(state.threshold)}`
+    : `score ≥ ${fmtScore(state.threshold)}`;
+
+  if (scored.length) {
+    const avg = scored.reduce((s, r) => s + r.score, 0) / scored.length;
+    const max = Math.max(...scored.map((r) => r.score));
+    $("tile-avg").textContent = fmtScore(avg);
+    $("tile-avg-note").textContent = `highest ${fmtScore(max)}`;
+  } else {
+    $("tile-avg").textContent = "–";
+    $("tile-avg-note").textContent = " ";
+  }
+
+  const delays = scored.filter((r) => r.scoredT).map((r) => r.scoredT - r.t).sort((a, b) => a - b);
+  if (delays.length) {
+    const med = delays[Math.floor(delays.length / 2)];
+    $("tile-delay").textContent = med < 1000 ? `${Math.max(0, Math.round(med))} ms` : `${(med / 1000).toFixed(1)} s`;
+  } else {
+    $("tile-delay").textContent = "–";
+  }
+
+  $("trades-count").textContent = nf.format(traded.length);
+  $("scores-count").textContent = nf.format(scored.length);
+}
+
+// ---- Latest trades table ------------------------------------------------------------
+
+function drawRecent(rows) {
+  const body = $("recent");
+  body.replaceChildren();
+  const latest = rows.slice(-60).reverse();
+  $("recent-empty").style.display = latest.length ? "none" : "block";
+  for (const r of latest) {
+    const tr = h("tr", {}, body);
+    if (isFlagged(r)) tr.classList.add("flagged");
+    if (state.fresh.has(r.key)) tr.classList.add("fresh");
+    const src = [];
+    if (r.tradeSource) src.push(`${r.tradeSource.topic} · partition ${r.tradeSource.partition} · offset ${r.tradeSource.offset}`);
+    if (r.scoreSource) src.push(`${r.scoreSource.topic} · partition ${r.scoreSource.partition} · offset ${r.scoreSource.offset}`);
+    if (r.tradeId) src.push(`trade ${r.tradeId}`);
+    tr.title = src.join("\n");
+
+    h("td", {}, tr, timeFmt.format(r.t));
+    const dir = h("span", { class: "dir" }, h("td", {}, tr));
+    h("i", { class: "key", style: `background:${color(r.direction)}` }, dir);
+    dir.appendChild(document.createTextNode(cap(r.direction)));
+    h("td", { class: "id", title: r.accountId }, tr, shortId(r.accountId));
+    h("td", { class: "id", title: r.instrumentId }, tr, shortId(r.instrumentId));
+    h("td", { class: "num" }, tr, r.traded ? nf.format(r.quantity) : "–");
+    h("td", { class: "num" }, tr, r.traded ? money.format(r.price) : "–");
+    h("td", { class: "num" }, tr, r.traded ? money.format(r.quantity * r.price) : "–");
+    h("td", r.succeeded ? {} : { class: "muted" }, tr, r.succeeded ? "Placed" : `Failed${r.failureReason ? ` · ${r.failureReason.replace(/Exception$/, "")}` : ""}`);
+
+    const scoreCell = h("td", {}, tr);
+    if (r.score === null) {
+      h("span", { class: "muted" }, scoreCell, "Scoring…");
+    } else {
+      const meter = h("span", { class: `meter${isFlagged(r) ? " high" : ""}` }, scoreCell);
+      h("b", {}, meter, fmtScore(r.score));
+      const track = h("span", { class: "track" }, meter);
+      h("span", { class: "fill", style: `width:${Math.round(r.score * 100)}%` }, track);
+    }
+    const flagCell = h("td", {}, tr);
+    if (isFlagged(r)) {
+      const b = h("span", { class: "badge" }, flagCell);
+      flagIcon(b);
+      b.appendChild(document.createTextNode("Flagged"));
+    } else {
+      h("span", { class: "muted" }, flagCell, r.score === null ? "" : "–");
+    }
+  }
+  state.fresh.clear();
+}
+
+// ---- Rendering and the live stream --------------------------------------------------
+
+let pending = false;
+function render() {
+  pending = false;
+  const rows = currentRows();
+  drawTiles(rows);
+  drawScatter(rows);
+  drawHistogram(rows);
+  drawRate(rows);
+  drawRecent(rows);
+}
+function schedule() {
+  if (pending) return;
+  pending = true;
+  setTimeout(() => requestAnimationFrame(render), 250);
+}
+
+function pulse(id) {
+  const n = $(id);
+  n.classList.remove("pulse");
+  void n.offsetWidth; // restart the animation
+  n.classList.add("pulse");
+}
+
+function setConnection(kind, text) {
+  $("conn").className = `pill ${kind}`;
+  $("conn-text").textContent = text;
+}
+
+function updatedText() {
+  if (!state.lastMessage) { $("updated").textContent = ""; return; }
+  const s = Math.round((Date.now() - state.lastMessage) / 1000);
+  $("updated").textContent = s < 5 ? "Last message just now" : s < 120 ? `Last message ${s}s ago` : `Last message ${Math.round(s / 60)} min ago`;
+}
+
+// A topic name that may wrap after each dot, not in the middle of a word.
+function topicName(node, name) {
+  node.replaceChildren();
+  name.split(".").forEach((part, i, all) => {
+    node.appendChild(document.createTextNode(part + (i < all.length - 1 ? "." : "")));
+    if (i < all.length - 1) node.appendChild(document.createElement("wbr"));
+  });
+}
+
+function applySnapshot(snap) {
+  state.threshold = snap.flagThreshold;
+  state.historyMs = Date.now() - Date.parse(snap.since);
+  state.historyMs = Math.round(state.historyMs / 60000) * 60000;
+  state.tradesTopic = snap.tradesTopic;
+  state.scoresTopic = snap.scoresTopic;
+  topicName($("trades-topic"), snap.tradesTopic);
+  topicName($("scores-topic"), snap.scoresTopic);
+  $("rate-topic").textContent = snap.tradesTopic;
+  $("bootstrap").textContent = (snap.bootstrap || []).join(", ");
+  $("threshold-text").textContent = fmtScore(snap.flagThreshold);
+  $("window-text").textContent = windowText(state.historyMs);
+  state.rows = new Map();
+  for (const r of snap.rows) state.rows.set(r.key, prepare(r));
+  const last = snap.rows.length ? snap.rows[snap.rows.length - 1] : null;
+  state.lastMessage = last ? Date.parse(last.scoredAt || last.tradeTime) : null;
+  updatedText();
+  render();
+}
+
+function applyRow(row) {
+  const old = state.rows.get(row.key);
+  prepare(row);
+  if (!old) state.fresh.add(row.key);
+  if (row.traded && !(old && old.traded)) pulse("node-trades");
+  if (row.score !== null && !(old && old.score !== null)) pulse("node-scores");
+  state.rows.set(row.key, row);
+  state.lastMessage = Date.now();
+  updatedText();
+  schedule();
+}
+
+function connect() {
+  const es = new EventSource("api/stream");
+  es.addEventListener("snapshot", (ev) => { setConnection("live", "Live"); applySnapshot(JSON.parse(ev.data)); });
+  es.addEventListener("row", (ev) => applyRow(JSON.parse(ev.data)));
+  es.onerror = () => setConnection("down", "Reconnecting…");
+}
+
+for (const btn of document.querySelectorAll(".toggle")) {
+  btn.addEventListener("click", () => {
+    const on = btn.getAttribute("aria-pressed") !== "true";
+    btn.setAttribute("aria-pressed", String(on));
+    btn.textContent = on ? "Chart" : "Table";
+    $(btn.dataset.chart).classList.toggle("as-table", on);
+  });
+}
+
+// Slide the time window along, and drop trades that have left it.
+setInterval(() => {
+  const cutoff = Date.now() - state.historyMs;
+  for (const [k, r] of state.rows) if (r.t < cutoff) state.rows.delete(k);
+  updatedText();
+  schedule();
+}, 5000);
+
+let resizeTimer;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 150); });
+
+render();
+connect();
+</script>
+</body>
+</html>

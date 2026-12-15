@@ -1,0 +1,32 @@
+{{- /*
+OpenShift Route to the service. Rendered only when route.enabled is set and the cluster
+serves the route.openshift.io/v1 API, so the chart still installs on plain Kubernetes.
+With no host, OpenShift picks one: <name>-<namespace>.<apps domain>.
+*/ -}}
+{{- if and .Values.route.enabled .Values.service.enabled (.Capabilities.APIVersions.Has "route.openshift.io/v1/Route") }}
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: {{ .Values.route.name | default (include "app.fullname" .) }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+  {{- with .Values.route.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.route.host }}
+  host: {{ . | quote }}
+  {{- end }}
+  to:
+    kind: Service
+    name: {{ include "app.fullname" . }}
+    weight: 100
+  port:
+    targetPort: http
+  {{- with .Values.route.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  wildcardPolicy: None
+{{- end }}

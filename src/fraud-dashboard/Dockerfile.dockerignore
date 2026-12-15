@@ -1,0 +1,10 @@
+# Allowlist: block everything, then allow only what fraud-dashboard/Dockerfile needs
+# (context is src/; Go sources, go.mod/go.sum, and the page in web/)
+*
+
+!fraud-dashboard/go.mod
+!fraud-dashboard/go.sum
+!fraud-dashboard/**/*.go
+!fraud-dashboard/web/*.html
+
+fraud-dashboard/**/*.exe

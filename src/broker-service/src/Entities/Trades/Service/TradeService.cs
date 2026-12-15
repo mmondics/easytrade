@@ -4,6 +4,7 @@ using EasyTrade.BrokerService.Entities.Instruments.Repository;
 using EasyTrade.BrokerService.Entities.Prices.ServiceConnector;
 using EasyTrade.BrokerService.Entities.Products;
 using EasyTrade.BrokerService.Entities.Products.Repository;
+using EasyTrade.BrokerService.Entities.Trades.Events;
 using EasyTrade.BrokerService.Entities.Trades.FraudDetection;
 using EasyTrade.BrokerService.Entities.Trades.Repository;
 using EasyTrade.BrokerService.ExceptionHandling.Exceptions;
@@ -18,6 +19,7 @@ public class TradeService(
     IProductRepository productRepository,
     ITradeRepository tradeRepository,
     IFraudDetectionClient fraudDetectionClient,
+    ITradeEventPublisher tradeEventPublisher,
     ILogger<TradeService> logger
 )
     : TradeServiceBase(
@@ -31,6 +33,7 @@ public class TradeService(
         ITradeService
 {
     private readonly IFraudDetectionClient _fraudDetectionClient = fraudDetectionClient;
+    private readonly ITradeEventPublisher _tradeEventPublisher = tradeEventPublisher;
 
     public async Task<IEnumerable<Trade>> GetTradesOfAccount(
         Guid accountId,
@@ -80,8 +83,37 @@ public class TradeService(
         );
         ValidateInput(amount);
         var ctx = await FetchQuickTradeContext(accountId, instrumentId);
+
+        // Fraud detection, direct mode: score the trade with Triton before placing it
+        // (ENABLE_FRAUD_DETECTION). Logged only; never blocks or fails the trade.
         await ScoreForFraud(accountId, instrumentId, amount, action, ctx);
-        return await execute(accountId, instrumentId, amount, ctx);
+
+        // Fraud detection, Kafka mode: publish every attempt that got as far as a price, successful or not, to the trade
+        // events topic (fraud-detection-service scores them). Publishing never blocks or
+        // fails the trade.
+        Trade trade;
+        try
+        {
+            trade = await execute(accountId, instrumentId, amount, ctx);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _tradeEventPublisher.Publish(
+                TradeEvent.Failed(
+                    accountId,
+                    instrumentId,
+                    action,
+                    amount,
+                    ctx.OpenPrice,
+                    ex.GetType().Name,
+                    DateTimeOffset.UtcNow
+                )
+            );
+            throw;
+        }
+
+        _tradeEventPublisher.Publish(TradeEvent.Executed(trade));
+        return trade;
     }
 
     // Scores the trade with the fraud detection model before it is placed. The score is

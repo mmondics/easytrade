@@ -1,0 +1,9 @@
+# Allowlist: block everything, then allow only what fraud-detection-service/Dockerfile needs
+# (context is src/; Go sources plus go.mod/go.sum)
+*
+
+!fraud-detection-service/go.mod
+!fraud-detection-service/go.sum
+!fraud-detection-service/**/*.go
+
+fraud-detection-service/**/*.exe

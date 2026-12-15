@@ -1,0 +1,55 @@
+# Fraud detection, Kafka option: turns on the pipeline
+#
+#   broker-service --> Kafka: easytrade.trades --> fraud-detection-service --> Triton
+#                                                          |
+#                                                          v
+#                                          Kafka: easytrade.fraud-scores
+#
+# It also starts fraud-dashboard, a live web page of both topics, at
+# https://fraud-dashboard-<namespace>.<apps domain>. Leave it out with
+# --set fraud-dashboard.enabled=false.
+#
+# Needs Kafka with both topics (fraud-detection/kafka-topics.yaml) and Triton with the
+# fraud model (fraud-detection/README.md). Add it after the other values files:
+#
+#   helm upgrade easytrade ./helm/easytrade -n easytrade \
+#     -f ./helm/easytrade/values-openshift-s390x.yaml \
+#     -f ./helm/easytrade/values-fraud-detection-kafka.yaml
+#
+# The addresses below match Confluent for Kubernetes in the "confluent" namespace and
+# Triton in EasyTrade's namespace; change them to match your cluster.
+#
+# Use this or values-fraud-detection-direct.yaml, not both: with both, every trade is
+# scored twice.
+
+broker-service:
+  env:
+    KAFKA_BOOTSTRAP_SERVERS: "kafka.confluent.svc.cluster.local:9071"
+    KAFKA_TRADES_TOPIC: "easytrade.trades"
+
+fraud-detection-service:
+  enabled: true
+  env:
+    KAFKA_BOOTSTRAP_SERVERS: "kafka.confluent.svc.cluster.local:9071"
+    KAFKA_TRADES_TOPIC: "easytrade.trades"
+    KAFKA_FRAUD_SCORES_TOPIC: "easytrade.fraud-scores"
+    KAFKA_CONSUMER_GROUP: "fraud-detection-service"
+    # "fraud_ensemble" scales the raw inputs on Triton. To scale them in the service and
+    # call "fraud_model" directly, set FRAUD_PREPROCESSING to "service" and use
+    # http://svc-triton-accelerated:8000/v2/models/fraud_model/versions/1/infer.
+    TRITON_FRAUD_URL: "http://svc-triton-accelerated:8000/v2/models/fraud_ensemble/infer"
+    FRAUD_PREPROCESSING: "triton"
+
+fraud-dashboard:
+  enabled: true
+  route:
+    enabled: true
+    name: fraud-dashboard
+  env:
+    KAFKA_BOOTSTRAP_SERVERS: "kafka.confluent.svc.cluster.local:9071"
+    KAFKA_TRADES_TOPIC: "easytrade.trades"
+    KAFKA_FRAUD_SCORES_TOPIC: "easytrade.fraud-scores"
+    # How far back the page shows, and reads again after a restart.
+    DASHBOARD_HISTORY: "1h"
+    # Trades scoring this or more are flagged.
+    FLAG_THRESHOLD: "0.7"

@@ -5,6 +5,7 @@ using EasyTrade.BrokerService.Entities.Instruments.Service;
 using EasyTrade.BrokerService.Entities.Portfolio.Service;
 using EasyTrade.BrokerService.Entities.Prices.ServiceConnector;
 using EasyTrade.BrokerService.Entities.Products.Repository;
+using EasyTrade.BrokerService.Entities.Trades.Events;
 using EasyTrade.BrokerService.Entities.Trades.FraudDetection;
 using EasyTrade.BrokerService.Entities.Trades.Notification;
 using EasyTrade.BrokerService.Entities.Trades.Repository;
@@ -60,6 +61,7 @@ public static class BrokerServiceDependencyExtension
             .AddTransient<ITradeRepository, TradeRepositoryWithDbNotResponding>()
             .AddTransient<ITradeService, TradeService>()
             .AddTransient<IFraudDetectionClient, FraudDetectionClient>()
+            .AddSingleton<ITradeEventPublisher, KafkaTradeEventPublisher>()
             .AddTransient<ILongTradeService, LongTradeService>()
             .AddTransient<ITradeNotificationService, TradeNotificationService>()
             .AddHostedService<LongTradeSchedulerService>();

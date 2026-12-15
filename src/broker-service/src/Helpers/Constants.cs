@@ -18,6 +18,8 @@
         public const string EnableFraudDetection = "ENABLE_FRAUD_DETECTION";
         public const string TritonFraudUrl = "TRITON_FRAUD_URL";
         public const string FraudPreprocessing = "FRAUD_PREPROCESSING";
+        public const string KafkaBootstrapServers = "KAFKA_BOOTSTRAP_SERVERS";
+        public const string KafkaTradesTopic = "KAFKA_TRADES_TOPIC";
         public const string BuildVersion = "BuildVersion";
         public const string BuildDate = "BuildDate";
         public const string BuildCommit = "BuildCommit";

@@ -47,6 +47,9 @@ services:
       PRICING_SERVICE_ADDRESS: *pricingServiceAddress
       FEATURE_FLAG_SERVICE_ADDRESS: *featureFlagServiceAddress
       DB_ADAPTER_ADDRESS: *dbAdapterAddress
+      # Empty: trade events aren't published. To run the fraud detection pipeline, see
+      # the fraud-detection profile below.
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-}
 
   credit-card-order-service:
     <<: *default-service
@@ -188,3 +191,51 @@ services:
     environment:
       DB_ADAPTER_ADDRESS: *dbAdapterAddress
       GIN_MODE: debug
+
+  # Fraud detection pipeline, off by default. Start it with a Triton serving the fraud
+  # model (see fraud-detection/README.md) and point broker-service at Kafka:
+  #   KAFKA_BOOTSTRAP_SERVERS=kafka:9092 TRITON_FRAUD_URL=http://<triton>:8000/v2/models/fraud_ensemble/infer \
+  #     docker compose -f compose.dev.yaml --profile fraud-detection up -d
+  kafka:
+    <<: *default-service
+    image: docker.io/apache/kafka:4.4.0
+    profiles: [fraud-detection]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      # Single dev broker: let the topics appear on first use.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+
+  fraud-detection-service:
+    <<: *default-service
+    build:
+      context: src/
+      dockerfile: fraud-detection-service/Dockerfile
+    profiles: [fraud-detection]
+    ports:
+      - 8098:8080
+    depends_on:
+      - kafka
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      TRITON_FRAUD_URL: ${TRITON_FRAUD_URL:-}
+
+  # Live dashboard of the two topics, at http://localhost:8099
+  fraud-dashboard:
+    <<: *default-service
+    build:
+      context: src/
+      dockerfile: fraud-dashboard/Dockerfile
+    profiles: [fraud-detection]
+    ports:
+      - 8099:8080
+    depends_on:
+      - kafka
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092

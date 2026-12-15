@@ -110,6 +110,21 @@ ingress:
     #   hosts:
     #     - chart-example.local
 
+# -- Expose the service with an OpenShift Route. Ignored on clusters without the
+# route.openshift.io API.
+route:
+  enabled: false
+  # Route name; defaults to the service's full name. The generated host is
+  # <name>-<namespace>.<apps domain>.
+  name: ""
+  # Leave empty to let OpenShift pick the host.
+  host: ""
+  annotations: {}
+  # HTTPS at the router, with plain HTTP redirected to it. Set to {} for plain HTTP.
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+
 # -- Expose the service via gateway-api HTTPRoute
 # Requires Gateway API resources and suitable controller installed within the cluster
 # (see: https://gateway-api.sigs.k8s.io/guides/)

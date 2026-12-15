@@ -57,6 +57,8 @@ SPECS=(
   "reverse-proxy|reverse-proxy|"
   "credit-card-order-service|.|credit-card-order-service/Dockerfile"
   "broker-service|.|broker-service/Dockerfile"
+  "fraud-detection-service|.|fraud-detection-service/Dockerfile"
+  "fraud-dashboard|.|fraud-dashboard/Dockerfile"
   "frontend|frontend|"
   "loadgen|loadgen|"
 )

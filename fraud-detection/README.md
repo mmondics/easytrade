@@ -1,53 +1,132 @@
 # Fraud detection on the IBM Z / LinuxONE AI accelerator
 
-This directory adds real-time fraud scoring to EasyTrade. Each time a user makes a quick
-buy or sell, broker-service sends the trade to a small neural network running on
-**IBM Z Accelerated for NVIDIA Triton Inference Server**. That server runs the model on
-the on-chip AI accelerator (NNPA) of IBM z16 / z17 and LinuxONE 4 / 5. The model returns
-a score between 0 (looks normal) and 1 (looks suspicious), and broker-service logs it.
+This directory adds real-time fraud scoring to EasyTrade. Each quick buy or sell is scored
+by a small neural network on **IBM Z Accelerated for NVIDIA Triton Inference Server**,
+which runs the model on the on-chip AI accelerator (NNPA) of IBM z16 / z17 and
+LinuxONE 4 / 5. The score is between 0 (looks normal) and 1 (looks suspicious).
 
-The score is informational. It never blocks a trade, and if Triton is down the trade goes
-ahead without a score.
+It's an optional step after installing EasyTrade, and there are two ways to connect
+trading to the model:
+
+| | **Option A: direct** | **Option B: Kafka pipeline** |
+| --- | --- | --- |
+| Path | broker-service calls Triton for each trade | broker-service publishes each trade to Kafka; fraud-detection-service reads it, calls Triton, and publishes the score to Kafka |
+| Needs | Triton | Triton and Kafka (for example Confluent Platform) |
+| When the score is made | Before the trade is placed | Just after the trade, asynchronously |
+| Where the score goes | broker-service log | fraud-detection-service log, the `easytrade.fraud-scores` topic, and a live dashboard |
+| Other services can use the data | No | Yes: any service can read the trades and scores topics |
+| Failed trades scored | No | Yes, with `succeeded = 0` |
+
+In both, the score is informational. It never blocks a trade, and if Triton (or Kafka) is
+down, trading goes on as normal. Pick one; with both on, every trade is scored twice.
 
 - [How it works](#how-it-works)
 - [Before you start](#before-you-start)
 - [1. Deploy Triton and the model](#1-deploy-triton-and-the-model)
-- [2. Turn on fraud scoring in broker-service](#2-turn-on-fraud-scoring-in-broker-service)
+- [2A. Turn on direct scoring](#2a-turn-on-direct-scoring)
+- [2B. Turn on the Kafka pipeline](#2b-turn-on-the-kafka-pipeline)
 - [3. See it work](#3-see-it-work)
+- [Switching options or turning it off](#switching-options-or-turning-it-off)
 - [Optional: send test trades from your workstation](#optional-send-test-trades-from-your-workstation)
 - [Optional: Triton metrics in OpenShift monitoring](#optional-triton-metrics-in-openshift-monitoring)
 - [Reference: the model](#reference-the-model)
 
 ## How it works
 
+**Option A, direct:**
+
 ```mermaid
 flowchart LR
     user([User]) -->|quick buy / sell| broker[broker-service]
-    broker -->|9 raw features<br/>HTTP, KServe v2| ensemble
-    subgraph triton[Triton Inference Server pod]
-        ensemble[fraud_ensemble] --> pre["fraud_preprocessor<br/>(Python, scales inputs)"]
-        pre --> model["fraud_model<br/>(onnx-mlir .so on NNPA)"]
-    end
-    model -->|score 0..1| broker
+    broker -->|9 raw features<br/>HTTP, KServe v2| triton[Triton: fraud_ensemble]
+    triton -->|score 0..1| broker
     broker -->|logs score, places trade| db-adapter
 ```
 
-The model repository in [`fraud_triton_model_repo/`](fraud_triton_model_repo) holds three
-Triton models:
+**Option B, Kafka pipeline:**
+
+```mermaid
+flowchart LR
+    user([User]) -->|quick buy / sell| broker[broker-service]
+    broker -->|places trade| db-adapter
+    broker -->|trade event| trades[(Kafka<br/>easytrade.trades)]
+    trades --> fds[fraud-detection-service]
+    fds -->|9 raw features<br/>HTTP, KServe v2| triton[Triton: fraud_ensemble]
+    triton -->|score 0..1| fds
+    fds -->|score event| scores[(Kafka<br/>easytrade.fraud-scores)]
+    trades --> dash[fraud-dashboard]
+    scores --> dash
+    trades -.-> other[other consumers]
+    scores -.-> other
+```
+
+### The Kafka pipeline (option B)
+
+Kafka only stores messages until a client reads them; it doesn't send them anywhere. Triton
+only answers HTTP or gRPC requests. So option B needs a program in between that reads each
+trade and asks Triton for a score. That program is
+[fraud-detection-service](../src/fraud-detection-service/README.md), a small Go service
+with no web pages and no database. For each trade it:
+
+1. reads the trade event from `easytrade.trades`,
+2. turns it into the 9 numbers the model expects (see the feature table below),
+3. calls Triton's `fraud_ensemble` model, the same one option A uses,
+4. publishes the trade and its score to `easytrade.fraud-scores`, and logs it.
+
+broker-service only publishes the trade and carries on, so a slow or stopped Triton never
+holds up trading. If Triton fails, fraud-detection-service tries 3 times, then logs the
+error and moves on to the next trade. It skips messages it can't read.
+
+The two topics:
+
+| Topic | Written by | Each message holds |
+| --- | --- | --- |
+| `easytrade.trades` | broker-service | One quick buy or sell, including failed ones: account, instrument, direction, quantity, price, whether it succeeded (and why not), and the time. |
+| `easytrade.fraud-scores` | fraud-detection-service | The trade's account, instrument, direction and outcome, plus its score, the model that made it, the 9 features sent, and when it was traded and scored. |
+
+Messages on both are JSON, with the account ID as the key, so each account's trades stay
+in order. Both carry a `schemaVersion`. Failed trades have no `tradeId`. The service's
+[README](../src/fraud-detection-service/README.md#topics) has the full schemas and
+examples.
+
+**The dashboard.** [fraud-dashboard](../src/fraud-dashboard/README.md) is a live web page
+of both topics: it matches each trade to its score and charts them as they arrive. It is
+also the first example of another service reading the topics, and it only reads.
+
+![The fraud dashboard](../images/fraud-dashboard.png)
+
+**Adding another service later.** Any service can read either topic without changing
+EasyTrade or fraud-detection-service. Give it its own **consumer group** name. Kafka keeps
+a separate read position for each group, so every group gets every message, and services
+don't take messages from each other. (fraud-dashboard uses no group at all: it reads the
+last hour of every partition each time it starts, which suits a page that only keeps
+recent data in memory.) For example:
+
+- read `easytrade.fraud-scores` to raise alerts or feed a dashboard,
+- read `easytrade.trades` to score trades with a different model, or to keep an audit trail.
+
+A new group can start at the oldest message still kept, 7 days back, or only take new
+ones. Run it in the cluster and connect to the same bootstrap address
+(`kafka.confluent.svc.cluster.local:9071`). The [service's
+README](../src/fraud-detection-service/README.md#reading-the-topics-from-another-service)
+has an example.
+
+Inside Triton, the model repository in [`fraud_triton_model_repo/`](fraud_triton_model_repo)
+holds three models:
 
 | Model | Backend | What it does |
 | --- | --- | --- |
-| `fraud_ensemble` | ensemble | The one broker-service calls. Takes `raw_input` and chains the two models below. |
+| `fraud_ensemble` | ensemble | The one that gets called. Takes `raw_input` and chains the two models below. |
 | `fraud_preprocessor` | Python | Applies the training `StandardScaler` (`trade_input_scaler.pkl`). |
 | `fraud_model` | onnxmlir | The trained network, compiled for the NNPA with IBM zDLC (`model.so`). |
 
-broker-service sends one row of 9 numbers, in this order:
+Each trade is sent as one row of 9 numbers, in this order:
 
-| # | Feature | Value broker-service sends |
+| # | Feature | Value sent |
 | --- | --- | --- |
 | 1 | Account | The account's GUID, hashed to a stable number from 1 to 9 (the model was trained on IDs 1–9). |
 | 2 | Instrument | The instrument's GUID, hashed the same way. |
-| 3 | Trade succeeded | Always `1`. Scoring happens before the trade is placed. |
+| 3 | Trade succeeded | Option A: always `1`, since scoring happens before the trade. Option B: `1` if it went through, `0` if it failed (for example, not enough money). |
 | 4 | Quantity | Number of shares. |
 | 5 | Price | Price per share. |
 | 6 | Total value | Quantity × price. |
@@ -69,10 +148,16 @@ You need:
   page](https://ibm.github.io/ibm-z-oss-hub/main/main.html) explains how to get one.
 - A default storage class, or one you name in
   [`triton-models-pvc.yaml`](triton-models-pvc.yaml). The volume is 5 GiB.
+- **For option B only, Kafka.** The files here assume Confluent Platform deployed by
+  Confluent for Kubernetes in a project called `confluent`, with a `Kafka` resource named
+  `kafka`, as in [Confluent-LinuxONE-Mirror](https://github.com/mmondics/Confluent-LinuxONE-Mirror)
+  (its Part 2 deploys it on LinuxONE). Any Kafka works if you change the bootstrap address
+  in step 2B and create the topics yourself.
 
-Triton must run in the **same project as EasyTrade**, because broker-service calls it by its
-service name, `svc-triton-accelerated`. On a cluster with both s390x and x86 nodes,
-[`triton.yaml`](triton.yaml) pins Triton to s390x, where the accelerator is.
+Triton must run in the **same project as EasyTrade**, because broker-service (option A) or
+fraud-detection-service (option B) calls it by its service name, `svc-triton-accelerated`.
+On a cluster with both s390x and x86 nodes, [`triton.yaml`](triton.yaml) pins Triton to
+s390x, where the accelerator is.
 
 ## 1. Deploy Triton and the model
 
@@ -126,58 +211,135 @@ often the model files didn't land under `/models/fraud_triton_model_repo` on the
 Once Triton is ready you can delete the helper pod with
 `oc -n easytrade delete pod model-uploader`. The models stay on the volume.
 
-## 2. Turn on fraud scoring in broker-service
+## 2A. Turn on direct scoring
 
-`values-openshift-s390x.yaml` already runs the broker-service image with fraud scoring
-built in (`quay.io/mmondics/easytrade-broker-service:2.0-s390x-fraud`) and points it at
-Triton. It only needs switching on. From the repository root:
+[`values-fraud-detection-direct.yaml`](../helm/easytrade/values-fraud-detection-direct.yaml)
+sets `ENABLE_FRAUD_DETECTION` in broker-service. From the repository root:
 
 ```bash
 helm upgrade easytrade ./helm/easytrade -n easytrade \
   -f ./helm/easytrade/values-openshift-s390x.yaml \
-  --set broker-service.env.ENABLE_FRAUD_DETECTION=true
+  -f ./helm/easytrade/values-fraud-detection-direct.yaml
+oc -n easytrade rollout status deploy/easytrade-broker-service
 ```
 
-That lasts until the next `helm upgrade` without the `--set`. To keep it on, set
-`ENABLE_FRAUD_DETECTION: "true"` under `broker-service.env` in the values file.
+broker-service's settings for this option are in
+[`values-openshift-s390x.yaml`](../helm/easytrade/values-openshift-s390x.yaml):
 
-The broker-service settings:
-
-| Variable | Default in the values file | Meaning |
+| Variable | Default | Meaning |
 | --- | --- | --- |
-| `ENABLE_FRAUD_DETECTION` | `"false"` | `"true"` to score trades. |
+| `ENABLE_FRAUD_DETECTION` | `"false"` | `"true"` to score trades. The direct values file sets it. |
 | `TRITON_FRAUD_URL` | `http://svc-triton-accelerated:8000/v2/models/fraud_ensemble/infer` | Where to send each trade. |
-| `FRAUD_PREPROCESSING` | `triton` | `triton` sends raw features to `fraud_ensemble`, which scales them. `broker` scales them in broker-service and sends them straight to `fraud_model`. |
+| `FRAUD_PREPROCESSING` | `triton` | `triton` sends raw inputs to `fraud_ensemble`, which scales them. `broker` scales them in broker-service; then set `TRITON_FRAUD_URL` to `.../v2/models/fraud_model/versions/1/infer`. Both give the same score. |
 
-To use `broker` mode, also point the URL at the model itself:
+Go on to [step 3](#3-see-it-work).
+
+## 2B. Turn on the Kafka pipeline
+
+**Create the two topics** in the Kafka project. From the repository root:
 
 ```bash
---set broker-service.env.FRAUD_PREPROCESSING=broker \
---set broker-service.env.TRITON_FRAUD_URL=http://svc-triton-accelerated:8000/v2/models/fraud_model/versions/1/infer
+oc apply -n confluent -f fraud-detection/kafka-topics.yaml
+oc get kafkatopic -n confluent
 ```
 
-Both modes give the same score. `broker` mode saves one hop inside Triton.
+Both `easytrade.trades` and `easytrade.fraud-scores` should show `CREATED`. Each has 3
+partitions, 3 replicas and 7 days of retention.
+
+**Turn on the pipeline.** [`values-fraud-detection-kafka.yaml`](../helm/easytrade/values-fraud-detection-kafka.yaml)
+points broker-service at Kafka, and starts fraud-detection-service and fraud-dashboard:
+
+```bash
+helm upgrade easytrade ./helm/easytrade -n easytrade \
+  -f ./helm/easytrade/values-openshift-s390x.yaml \
+  -f ./helm/easytrade/values-fraud-detection-kafka.yaml
+oc -n easytrade rollout status deploy/easytrade-fraud-detection-service
+oc -n easytrade rollout status deploy/easytrade-fraud-dashboard
+```
+
+The chart also creates an HTTPS route to the dashboard. Print its address:
+
+```bash
+echo "https://$(oc -n easytrade get route fraud-dashboard -o jsonpath='{.spec.host}')"
+```
+
+To leave the dashboard out, add `--set fraud-dashboard.enabled=false` to the upgrade.
+
+The file assumes Kafka at `kafka.confluent.svc.cluster.local:9071` (Confluent for
+Kubernetes' internal listener) and Triton at `svc-triton-accelerated`. If yours differ,
+edit it. fraud-detection-service's other settings are in its
+[README](../src/fraud-detection-service/README.md#configuration).
 
 ## 3. See it work
 
 Open EasyTrade in a browser, log in (for example `james_norton` / `pass_james_123`),
-deposit some money if the account is empty, and buy or sell an instrument. Then:
+deposit some money if the account is empty, and buy or sell an instrument.
+
+**Option A:** the score is in broker-service's log, next to the request it sent:
 
 ```bash
 oc -n easytrade logs deploy/easytrade-broker-service | grep -i fraud
 ```
-
-You should see the request and the score for each trade:
 
 ```
 [15/12/26 03:02:41 | Information] Sending payload to Triton at http://svc-triton-accelerated:8000/v2/models/fraud_ensemble/infer: {"inputs":[{"name":"raw_input","shape":[1,9],"datatype":"FP32","data":[2,1,1,2,148.59969,297.19937,3,2,1]}]} | Entities.Trades.FraudDetection.FraudDetectionClient
 [15/12/26 03:02:41 | Information] 🧠 Fraud score for BuyAssets: 0.6875 | Entities.Trades.Service.TradeService
 ```
 
+**Option B:** open the dashboard at the address printed in step 2B. Each trade appears
+within a second or two, with its score; trades scoring 0.70 or more are flagged. A trade
+that fails, for example buying more than the account can pay for, still appears, as a
+hollow dot.
+
+The score is also in fraud-detection-service's log and on the scores topic:
+
+```bash
+oc -n easytrade logs deploy/easytrade-fraud-detection-service | grep "Fraud score"
+```
+
+```json
+{"level":"info","msg":"🧠 Fraud score for buy trade","score":0.28076172,"tradeId":"...","accountId":"b2e7414c-...","succeeded":true,"features":[7,1,1,2,149.99232,299.98465,16,2,1],"partition":0,"offset":0}
+```
+
+To read the scores straight off Kafka, as another service would:
+
+```bash
+oc -n confluent exec kafka-0 -c kafka -- kafka-console-consumer \
+  --bootstrap-server localhost:9071 --topic easytrade.fraud-scores \
+  --group easytrade-readme --from-beginning --property print.key=true
+```
+
+In Confluent Control Center, both topics appear under **Topics**, with their messages and
+the `fraud-detection-service` consumer group's lag.
+
+If something's missing:
+
 | What you see | Meaning |
 | --- | --- |
-| No fraud lines at all | `ENABLE_FRAUD_DETECTION` isn't `"true"`, or the pod still runs an image without fraud scoring. Check with `oc -n easytrade get deploy easytrade-broker-service -o yaml \| grep -A1 -E 'image:\|ENABLE_FRAUD'`. |
-| `Fraud scoring failed, continuing without a score` | broker-service can't reach `TRITON_FRAUD_URL`, or Triton returned an error. Check that Triton is in the same project and its models are ready (step 1). The trade still goes through. |
+| A: no fraud lines in broker-service's log | `ENABLE_FRAUD_DETECTION` isn't `"true"`. Check that the `helm upgrade` included `values-fraud-detection-direct.yaml`. |
+| A: `Fraud scoring failed, continuing without a score` | broker-service can't reach `TRITON_FRAUD_URL`, or Triton returned an error. Check that its models are ready (step 1). |
+| B: broker-service logs `trade events will not be published` | `KAFKA_BOOTSTRAP_SERVERS` isn't set. Check that the `helm upgrade` included `values-fraud-detection-kafka.yaml`. |
+| B: broker-service logs `Trade event ... was not delivered` | broker-service can't reach Kafka, or the topic doesn't exist. Check the bootstrap address and `oc get kafkatopic -n confluent`. |
+| B: fraud-detection-service or fraud-dashboard isn't ready | `/readyz` fails until a Kafka broker answers. Check its log. |
+| B: the dashboard says **Reconnecting…** | The page lost its connection to fraud-dashboard. It reconnects by itself; if it doesn't, check the pod and the route. |
+| B: `Could not score trade event, skipping it` | Triton couldn't be reached or returned an error. Check that its models are ready (step 1). |
+| B: no score lines, but broker-service publishes | The service only scores trades made after it first started. Make a new trade. |
+
+In every case, trades still go through.
+
+## Switching options or turning it off
+
+Each `helm upgrade` uses only the values files you pass it. Keep the option's file in the
+list on every later upgrade, together with any others you use, such as
+`values-postgres-persistence.yaml`:
+
+- **To switch options,** run the upgrade with the other option's file instead.
+- **To turn fraud detection off,** run the upgrade with neither file.
+
+Switching from B to A, or turning B off, removes fraud-detection-service, fraud-dashboard
+and the dashboard's route. The Kafka topics
+and their messages stay until you delete them with
+`oc delete -n confluent -f fraud-detection/kafka-topics.yaml`.
 
 ## Optional: send test trades from your workstation
 
@@ -275,9 +437,10 @@ python train_fraud_model.py
 > `fraud_triton_model_repo/`. That model and its `trade_input_scaler.pkl` came from a
 > different dataset, with features in the order in the [table above](#how-it-works).
 > `trade_data.csv` has *Direction* as column 3 and *TradeSucceeded* as column 9. If you
-> retrain, make the column order match what broker-service sends. Then replace both
+> retrain, make the column order match what broker-service and fraud-detection-service send. Then replace both
 > `model.so` and `trade_input_scaler.pkl`, and update the means and scales in
-> broker-service's `FraudPreprocessor.cs` if you use `broker` mode.
+> broker-service's `FraudPreprocessor.cs` and fraud-detection-service's `fraud/preprocess.go`
+> if you scale the inputs outside Triton.
 
 ### Compiling for the NNPA
 

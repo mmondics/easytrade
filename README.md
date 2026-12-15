@@ -5,9 +5,10 @@ log in, deposit money and buy and sell made-up stocks whose prices follow a 24-h
 [Dynatrace](https://github.com/Dynatrace/easytrade) built it as an observability demo.
 
 This fork runs EasyTrade 2.0 on **Red Hat OpenShift on IBM Z and LinuxONE (s390x)**. It
-also adds **real-time fraud detection**: every quick buy and sell is scored by a neural
-network on the processor's on-chip AI accelerator, served by IBM Z Accelerated for NVIDIA
-Triton Inference Server.
+also adds optional **real-time fraud detection**: every quick buy and sell is scored by a
+neural network on the processor's on-chip AI accelerator, served by IBM Z Accelerated for
+NVIDIA Triton Inference Server. Trades reach the model either directly from broker-service,
+or through a Kafka pipeline whose topics other services can read too.
 
 | I want to… | Go to |
 | --- | --- |
@@ -35,8 +36,7 @@ oc adm policy add-scc-to-group anyuid system:serviceaccounts:easytrade
 helm install easytrade ./helm/easytrade -n easytrade \
   -f ./helm/easytrade/values-openshift-s390x.yaml
 
-# 3. Expose the app over HTTPS and print its address
-oc -n easytrade create route edge easytrade --service=easytrade-reverse-proxy --insecure-policy=Redirect
+# 3. Print its address. The chart creates an HTTPS route for it.
 oc -n easytrade get route easytrade -o jsonpath='{.spec.host}'
 ```
 
@@ -76,8 +76,8 @@ oc -n easytrade rollout status statefulset/easytrade-db-postgres
 ```
 
 Pass the same `-f` files and `--set` flags you used before, plus the new file. If you turned
-on fraud detection with `--set broker-service.env.ENABLE_FRAUD_DETECTION=true`, add it again
-or the upgrade turns it off.
+on fraud detection, keep its values file (`values-fraud-detection-direct.yaml` or
+`values-fraud-detection-kafka.yaml`) in the list, or the upgrade turns it off.
 
 Afterwards:
 
@@ -105,19 +105,34 @@ registry, and upgrading.
 
 ## Fraud detection
 
-With fraud detection on, broker-service sends each quick trade's details to Triton before
-placing it and logs the score that comes back:
+An optional step after installing EasyTrade. Each quick buy and sell gets a fraud score from
+0 (looks normal) to 1 (looks suspicious), computed by a model on Triton running on the AI
+accelerator. Choose how trades reach the model:
+
+**Option A, direct.** broker-service calls Triton before placing each trade and logs the
+score. Needs only Triton.
 
 ```
-🧠 Fraud score for BuyAssets: 0.6875
+broker-service ──▶ Triton (AI accelerator)          🧠 Fraud score for BuyAssets: 0.6875
 ```
 
-The score is a number from 0 (looks normal) to 1 (looks suspicious). It is only logged and
-never blocks a trade. If Triton is unreachable, trades carry on without a score. The
-feature is off until you deploy Triton and set `ENABLE_FRAUD_DETECTION=true`.
-[fraud-detection/README.md](fraud-detection/README.md) walks through it, and covers Triton
-metrics in OpenShift monitoring and how the model was trained and compiled for the
-accelerator.
+**Option B, Kafka pipeline.** broker-service publishes each trade to Kafka.
+[fraud-detection-service](src/fraud-detection-service/README.md) scores it and publishes the
+score to a second topic. [fraud-dashboard](src/fraud-dashboard/README.md) charts both topics
+live in the browser, and other services can read them with their own consumer groups. Needs
+Triton and Kafka (for example Confluent Platform).
+
+```
+broker-service ──▶ Kafka: easytrade.trades ──▶ fraud-detection-service ──▶ Triton (AI accelerator)
+                                                         │
+                                                         ▼
+                                          Kafka: easytrade.fraud-scores ──▶ fraud-dashboard
+```
+
+Either way the score is informational: trading never waits on it, and if Triton or Kafka is
+down, trades carry on as normal. [fraud-detection/README.md](fraud-detection/README.md) walks
+through both options, and covers Triton metrics in OpenShift monitoring and how the model was
+trained and compiled for the accelerator.
 
 ## How this fork differs from upstream
 
@@ -128,7 +143,9 @@ accelerator.
 | Build | [`scripts/build-s390x.sh`](scripts/build-s390x.sh) builds and pushes every image with podman on an s390x host. |
 | Mixed architecture | [`values-openshift-mixed-arch.yaml`](helm/easytrade/values-openshift-mixed-arch.yaml) splits the services between s390x and x86 nodes. |
 | Helm | [`values-openshift-s390x.yaml`](helm/easytrade/values-openshift-s390x.yaml) layers on top of the chart's defaults. It holds only what differs, so everything else in [`values.yaml`](helm/easytrade/values.yaml) still applies. |
-| broker-service | Optional fraud scoring through Triton ([broker-service README](src/broker-service/README.md#fraud-detection)). |
+| broker-service | Optional fraud scoring, either by calling Triton directly or by publishing trade events to Kafka ([broker-service README](src/broker-service/README.md#fraud-detection-direct)). Its s390x image compiles librdkafka, the native Kafka client, which has no s390x package new enough. |
+| fraud-detection-service | New Go service for the Kafka option: scores trade events from Kafka with Triton and publishes the scores to Kafka ([README](src/fraud-detection-service/README.md)). |
+| fraud-dashboard | New Go service for the Kafka option: a live web dashboard of the trades and their fraud scores, read from both topics ([README](src/fraud-dashboard/README.md)). |
 | loadgen | Off by default. It drives a real browser, and Chromium isn't built for s390x; the image uses Firefox ESR instead but hasn't been tested on s390x. background-service still generates steady synthetic traffic. |
 | offer-service | Fixes an upstream bug that returned HTTP 500 for an empty product filter. |
 
@@ -157,6 +174,8 @@ flowchart TD
     credit-card-order-service --> background-service
     credit-card-order-service --> db-adapter
     db-adapter --> db
+    fraud-dashboard --> kafka
+    fraud-detection-service --> kafka
     loadgen --> reverse-proxy
     offer-service --> db-adapter
     offer-service --> feature-flag-service
@@ -175,10 +194,10 @@ flowchart TD
     credit-card-order-service -.-> feature-flag-service
 
     class broker-service dotnet
-    class background-service,db-adapter,feature-flag-service,pricing-service,user-service go
+    class background-service,db-adapter,feature-flag-service,fraud-dashboard,fraud-detection-service,pricing-service,user-service go
     class credit-card-order-service java
     class frontend,loadgen,offer-service node
-    class db,reverse-proxy other
+    class db,kafka,reverse-proxy other
 
     classDef dotnet fill:#d2b4de,stroke:#6c3483,color:#1a1a1a,stroke-width:1px
     classDef go fill:#a9cce3,stroke:#1f618d,color:#1a1a1a,stroke-width:1px
@@ -205,7 +224,9 @@ environment variable that names another service. Colors show each service's lang
 | --- | --- | --- | --- |
 | [frontend](src/frontend/README.md) | TypeScript (React) | `/` | The web UI. |
 | [reverse-proxy](src/reverse-proxy/README.md) | nginx | | Routes every request to the right service. |
-| [broker-service](src/broker-service/README.md) | C# / .NET | `/broker-service` | Accounts, balances and trades: the core trading engine. Calls Triton for fraud scores when enabled. |
+| [broker-service](src/broker-service/README.md) | C# / .NET | `/broker-service` | Accounts, balances and trades: the core trading engine. Optionally scores trades with Triton, or publishes them to Kafka. |
+| [fraud-detection-service](src/fraud-detection-service/README.md) | Go | | Scores trade events from Kafka for fraud with Triton, and publishes the scores to Kafka. Off unless configured. |
+| [fraud-dashboard](src/fraud-dashboard/README.md) | Go | | Live web dashboard of the trades and their fraud scores, read from Kafka. Has its own route. Off unless configured. |
 | [pricing-service](src/pricing-service/README.md) | Go | `/pricing-service` | Read-only instrument prices. |
 | [user-service](src/user-service/README.md) | Go | `/user-service` | Login and sign-up. |
 | [offer-service](src/offer-service/README.md) | TypeScript | `/offer-service` | Platforms and products offered to partner aggregators. |

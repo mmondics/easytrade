@@ -3,6 +3,7 @@ using EasyTrade.BrokerService.Entities.Instruments;
 using EasyTrade.BrokerService.Entities.Prices;
 using EasyTrade.BrokerService.Entities.Products;
 using EasyTrade.BrokerService.Entities.Trades;
+using EasyTrade.BrokerService.Entities.Trades.Events;
 using EasyTrade.BrokerService.Entities.Trades.FraudDetection;
 using EasyTrade.BrokerService.Entities.Trades.Service;
 using EasyTrade.BrokerService.ExceptionHandling.Exceptions;
@@ -20,6 +21,7 @@ public class TradeTests
     private FakeProductRepository? _productRepository;
     private FakeTradeRepository? _tradeRepository;
     private FakeFraudDetectionClient? _fraudDetectionClient;
+    private FakeTradeEventPublisher? _tradeEventPublisher;
 
     [Fact]
     public async Task QuickBuy_WithValidInput_ShouldBuyAsset()
@@ -355,6 +357,119 @@ public class TradeTests
     }
 
     [Fact]
+    public async Task QuickBuy_WithValidInput_ShouldPublishExecutedTradeEvent()
+    {
+        //Arrange
+        var userId = Guid.NewGuid();
+        var instrumentId = Guid.NewGuid();
+        var productId = Guid.NewGuid();
+        var time = DateTimeOffset.Now;
+        const decimal quantity = 2;
+        Balance[] balances = [new Balance(Constants.OwnerId, 0), new Balance(userId, 10000)];
+        Instrument[] instruments =
+        [
+            new Instrument(instrumentId, productId, "code1", "name1", "desc1")
+        ];
+        Product[] products = [new Product(productId, "prod1", 2.5M, "curr1")];
+        Price[] prices = [new Price(instrumentId, time, 3, 5, 1, 4.5M)];
+        var tradeService = BuildFakeTradeService(balances, [], instruments, [], products, prices, []);
+        // Act
+        var trade = await tradeService.BuyAssets(userId, instrumentId, quantity);
+        // Assert
+        var published = Assert.Single(_tradeEventPublisher!.Published);
+        Assert.Equal(
+            new TradeEvent(
+                TradeEvent.CurrentSchemaVersion,
+                trade.Id,
+                userId,
+                instrumentId,
+                "buy",
+                quantity,
+                prices[0].Open,
+                Succeeded: true,
+                FailureReason: null,
+                trade.TimestampOpen.ToUniversalTime()
+            ),
+            published
+        );
+    }
+
+    [Fact]
+    public async Task QuickSell_WithValidInput_ShouldPublishSellEvent()
+    {
+        //Arrange
+        var userId = Guid.NewGuid();
+        var instrumentId = Guid.NewGuid();
+        var productId = Guid.NewGuid();
+        var time = DateTimeOffset.Now;
+        Balance[] balances = [new Balance(Constants.OwnerId, 0), new Balance(userId, 10000)];
+        Instrument[] instruments =
+        [
+            new Instrument(instrumentId, productId, "code1", "name1", "desc1")
+        ];
+        OwnedInstrument[] ownedInstruments = [new OwnedInstrument(userId, instrumentId, 5, time)];
+        Product[] products = [new Product(productId, "prod1", 2.5M, "curr1")];
+        Price[] prices = [new Price(instrumentId, time, 3, 5, 1, 4.5M)];
+        var tradeService = BuildFakeTradeService(
+            balances,
+            [],
+            instruments,
+            ownedInstruments,
+            products,
+            prices,
+            []
+        );
+        // Act
+        await tradeService.SellAssets(userId, instrumentId, 1);
+        // Assert
+        var published = Assert.Single(_tradeEventPublisher!.Published);
+        Assert.Equal(("sell", true), (published.Direction, published.Succeeded));
+    }
+
+    [Fact]
+    public async Task QuickBuy_WithNotEnoughMoney_ShouldPublishFailedEventAndThrow()
+    {
+        //Arrange
+        var userId = Guid.NewGuid();
+        var instrumentId = Guid.NewGuid();
+        var productId = Guid.NewGuid();
+        var time = DateTimeOffset.Now;
+        Balance[] balances = [new Balance(Constants.OwnerId, 0), new Balance(userId, 1)];
+        Instrument[] instruments =
+        [
+            new Instrument(instrumentId, productId, "code1", "name1", "desc1")
+        ];
+        Product[] products = [new Product(productId, "prod1", 2.5M, "curr1")];
+        Price[] prices = [new Price(instrumentId, time, 3, 5, 1, 4.5M)];
+        var tradeService = BuildFakeTradeService(balances, [], instruments, [], products, prices, []);
+        // Act
+        await Assert.ThrowsAsync<NotEnoughMoneyException>(
+            () => tradeService.BuyAssets(userId, instrumentId, 100)
+        );
+        // Assert
+        var published = Assert.Single(_tradeEventPublisher!.Published);
+        Assert.Equal(
+            (false, (Guid?)null, nameof(NotEnoughMoneyException), 100M, prices[0].Open),
+            (published.Succeeded, published.TradeId, published.FailureReason, published.Quantity, published.Price)
+        );
+    }
+
+    [Fact]
+    public async Task QuickBuy_WithUnknownBalance_ShouldNotPublishEvent()
+    {
+        //Arrange
+        var userId = Guid.NewGuid();
+        var instrumentId = Guid.NewGuid();
+        var tradeService = BuildFakeTradeService([], [], [], [], [], [], []);
+        // Act
+        await Assert.ThrowsAsync<BalanceNotFoundException>(
+            () => tradeService.BuyAssets(userId, instrumentId, 1)
+        );
+        // Assert
+        Assert.Empty(_tradeEventPublisher!.Published);
+    }
+
+    [Fact]
     public async Task QuickBuy_WithValidInput_ShouldScoreTradeForFraud()
     {
         //Arrange
@@ -443,6 +558,7 @@ public class TradeTests
         _productRepository = new FakeProductRepository([.. products]);
         _tradeRepository = new FakeTradeRepository([.. trades]);
         _fraudDetectionClient = new FakeFraudDetectionClient();
+        _tradeEventPublisher = new FakeTradeEventPublisher();
         var logger = new Mock<ILogger<TradeService>>().Object;
         return new TradeService(
             _balanceRepository,
@@ -451,6 +567,7 @@ public class TradeTests
             _productRepository,
             _tradeRepository,
             _fraudDetectionClient,
+            _tradeEventPublisher,
             logger
         );
     }

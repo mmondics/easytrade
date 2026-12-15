@@ -56,8 +56,9 @@ The problem patterns are toggled through the feature flag service. The responses
 | -------------------- | ----------- |
 | `MAINFRAME_SERVICE_ADDRESS` | Base URL of the mainframe service (e.g. `https://<mainframe-host>:<port>`). Only required when the flag is enabled. |
 
-## Fraud detection
+## Fraud detection (direct)
 
+One of the two fraud detection options in [fraud-detection/README.md](../../fraud-detection/README.md).
 When enabled, every quick buy and sell is scored by a fraud detection model running on an
 NVIDIA Triton Inference Server, using the IBM Z / LinuxONE on-chip AI accelerator. The score
 (0 = normal, 1 = suspicious) is logged before the trade is placed:
@@ -78,3 +79,30 @@ so each GUID is mapped to a stable number in that range.
 | `ENABLE_FRAUD_DETECTION` | `true` to score trades. Off otherwise. |
 | `TRITON_FRAUD_URL` | Triton inference URL, e.g. `http://svc-triton-accelerated:8000/v2/models/fraud_ensemble/infer`. |
 | `FRAUD_PREPROCESSING` | `triton` (default): send raw features to `fraud_ensemble`, which scales them on the server. `broker`: scale them in the broker and call `fraud_model` directly (`.../v2/models/fraud_model/versions/1/infer`). |
+
+## Trade events
+
+The other fraud detection option: broker-service publishes one event to Kafka for every
+quick buy and sell, after processing it. Failed attempts (for example, not enough money) are published too, marked
+`succeeded: false`. [fraud-detection-service](../fraud-detection-service/README.md) reads
+them and scores each trade for fraud; any other service can read them with its own consumer
+group. The event schema is in that service's README.
+
+Publishing happens in the background and never slows down or fails a trade. If Kafka is
+unreachable, delivery is retried for 30 seconds and then a warning is logged. With
+`KAFKA_BOOTSTRAP_SERVERS` unset, nothing is published.
+
+The Kafka client, Confluent.Kafka, wraps the native librdkafka library, whose NuGet package
+has no s390x build. The s390x image compiles librdkafka from source and puts it in the app
+directory, where .NET finds it.
+
+Each delivered event is logged:
+
+```
+📨 Published buy trade event 0b6f…-… to easytrade.trades [[1]] @42
+```
+
+| Environment variable | Description |
+| -------------------- | ----------- |
+| `KAFKA_BOOTSTRAP_SERVERS` | Kafka bootstrap address, e.g. `kafka.confluent.svc.cluster.local:9071`. Empty or unset turns publishing off. |
+| `KAFKA_TRADES_TOPIC` | Topic to publish to. Default `easytrade.trades`. |

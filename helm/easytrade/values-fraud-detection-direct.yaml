@@ -1,0 +1,16 @@
+# Fraud detection, direct option: broker-service scores each quick buy and sell by calling
+# Triton itself, before placing the trade, and logs the score. Needs only Triton with the
+# fraud model (fraud-detection/README.md), no Kafka. Add it after the other values files:
+#
+#   helm upgrade easytrade ./helm/easytrade -n easytrade \
+#     -f ./helm/easytrade/values-openshift-s390x.yaml \
+#     -f ./helm/easytrade/values-fraud-detection-direct.yaml
+#
+# The Triton address and preprocessing are set in values-openshift-s390x.yaml.
+#
+# Use this or values-fraud-detection-kafka.yaml, not both: with both, every trade is
+# scored twice.
+
+broker-service:
+  env:
+    ENABLE_FRAUD_DETECTION: "true"

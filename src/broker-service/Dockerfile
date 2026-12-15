@@ -1,4 +1,28 @@
-﻿# Build stage: Ubuntu 26.04, which packages the .NET 10 SDK and protoc for s390x.
+﻿# librdkafka stage: the native Kafka client library that Confluent.Kafka wraps. Its NuGet
+# package (librdkafka.redist) has no s390x build and UBI 9 packages only librdkafka 1.6,
+# which is too old for Confluent.Kafka 2.x, so it is compiled from source here, on UBI 9
+# so that it links against the same C library as the runtime image. SASL, curl (OAuth)
+# and external zstd/lz4 are left out to avoid runtime dependencies the image lacks;
+# librdkafka falls back to its bundled lz4.
+FROM registry.access.redhat.com/ubi9/ubi:latest AS librdkafka
+
+ARG LIBRDKAFKA_VERSION=2.16.0
+
+RUN dnf install -y --setopt=install_weak_deps=False \
+       gcc gcc-c++ make openssl-devel zlib-devel pkgconf-pkg-config tar gzip \
+    && dnf clean all
+
+RUN mkdir /tmp/librdkafka \
+    && curl -fsSL "https://github.com/confluentinc/librdkafka/archive/refs/tags/v${LIBRDKAFKA_VERSION}.tar.gz" \
+       | tar -xz -C /tmp/librdkafka --strip-components=1 \
+    && cd /tmp/librdkafka \
+    && ./configure --prefix=/usr/local --disable-sasl --disable-curl \
+       --disable-zstd --disable-lz4-ext --disable-gssapi \
+    && make -C src -j"$(nproc)" \
+    && install -D -m 0755 src/librdkafka.so.1 /opt/librdkafka/librdkafka.so.1 \
+    && rm -rf /tmp/librdkafka
+
+# Build stage: Ubuntu 26.04, which packages the .NET 10 SDK and protoc for s390x.
 # The Grpc.Tools NuGet package bundles protoc and the gRPC C# plugin only for
 # x86/x64/arm64, so on s390x the build uses system binaries instead
 # (PROTOBUF_PROTOC / GRPC_PROTOC_PLUGIN). Ubuntu no longer packages the C#
@@ -47,6 +71,13 @@ ENV DOTNET_HOSTBUILDER__RELOADCONFIGONCHANGE=false
 
 WORKDIR /app
 COPY --from=build ["/publish", "./"]
+
+# Native Kafka client for trade events (see the librdkafka stage). It goes in the app
+# directory as librdkafka.so, the name Confluent.Kafka imports, so .NET finds it there.
+# (Confluent.Kafka's Library.Load(path) needs libdl.so, which glibc 2.34+ no longer has.)
+# Fail the build if the runtime image is missing a library it links against.
+COPY --from=librdkafka ["/opt/librdkafka/librdkafka.so.1", "/app/librdkafka.so"]
+RUN ! ldd /app/librdkafka.so | grep "not found"
 
 # UBI .NET images run as the non-root user 1001 (group 0), which also works with
 # the arbitrary UIDs OpenShift assigns.
