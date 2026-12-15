@@ -47,7 +47,49 @@ By default the database has no persistent volume (the same as upstream), so trad
 users are lost when the database pod restarts. The seed data comes back each time. To keep
 it, see [Keep the database across restarts](#keep-the-database-across-restarts).
 
-### Keep the database across restarts
+If your cluster has x86 compute nodes as well as s390x, add
+`-f ./helm/easytrade/values-openshift-mixed-arch.yaml` after the s390x values file. That
+keeps the database, db-adapter and broker-service on IBM Z and runs the web tier on x86. See
+[Mixed-architecture clusters](docs/openshift-s390x.md#mixed-architecture-clusters).
+
+[docs/openshift-s390x.md](docs/openshift-s390x.md) covers the details: what changed to make
+each service build on s390x, building your own images, using the OpenShift internal
+registry, and upgrading.
+
+## Fraud detection
+
+An optional step after installing EasyTrade. Each quick buy and sell gets a fraud score from
+0 (looks normal) to 1 (looks suspicious), computed by a model on Triton running on the AI
+accelerator. Choose how trades reach the model:
+
+**Option A, direct.** broker-service calls Triton before placing each trade and logs the
+score. Needs only Triton.
+
+```
+broker-service ──▶ Triton (AI accelerator)          🧠 Fraud score for BuyAssets: 0.6875
+```
+
+**Option B, Kafka pipeline.** broker-service publishes each trade to Kafka.
+[fraud-detection-service](src/fraud-detection-service/README.md) scores it and publishes the
+score to a second topic. [fraud-dashboard](src/fraud-dashboard/README.md) charts both topics
+live in the browser, and other services can read them with their own consumer groups. Needs
+Triton and Kafka (for example Confluent Platform).
+
+```
+broker-service ──▶ Kafka: easytrade.trades ──▶ fraud-detection-service ──▶ Triton (AI accelerator)
+                              │                           │
+                              │                           ▼
+                              │             Kafka: easytrade.fraud-scores
+                              │                           │
+                              └────▶ fraud-dashboard ◀────┘
+```
+
+Either way the score is informational: trading never waits on it, and if Triton or Kafka is
+down, trades carry on as normal. [fraud-detection/README.md](fraud-detection/README.md) walks
+through both options, and covers Triton metrics in OpenShift monitoring and how the model was
+trained and compiled for the accelerator.
+
+## Keep the database across restarts
 
 [`values-postgres-persistence.yaml`](helm/easytrade/values-postgres-persistence.yaml) puts
 Postgres' data on a 10 GiB PersistentVolume from the cluster's default storage class. To
@@ -93,46 +135,6 @@ uninstalling: `oc -n easytrade delete pvc data-easytrade-db-postgres-0`.
 The file runs Postgres as its own user (uid 70) and keeps the data in a subdirectory. Without
 that, Postgres crashes on NFS storage with `chown: /var/lib/postgresql/data: Operation not
 permitted`, because NFS usually won't let root change file ownership.
-
-If your cluster has x86 compute nodes as well as s390x, add
-`-f ./helm/easytrade/values-openshift-mixed-arch.yaml` after the s390x values file. That
-keeps the database, db-adapter and broker-service on IBM Z and runs the web tier on x86. See
-[Mixed-architecture clusters](docs/openshift-s390x.md#mixed-architecture-clusters).
-
-[docs/openshift-s390x.md](docs/openshift-s390x.md) covers the details: what changed to make
-each service build on s390x, building your own images, using the OpenShift internal
-registry, and upgrading.
-
-## Fraud detection
-
-An optional step after installing EasyTrade. Each quick buy and sell gets a fraud score from
-0 (looks normal) to 1 (looks suspicious), computed by a model on Triton running on the AI
-accelerator. Choose how trades reach the model:
-
-**Option A, direct.** broker-service calls Triton before placing each trade and logs the
-score. Needs only Triton.
-
-```
-broker-service ──▶ Triton (AI accelerator)          🧠 Fraud score for BuyAssets: 0.6875
-```
-
-**Option B, Kafka pipeline.** broker-service publishes each trade to Kafka.
-[fraud-detection-service](src/fraud-detection-service/README.md) scores it and publishes the
-score to a second topic. [fraud-dashboard](src/fraud-dashboard/README.md) charts both topics
-live in the browser, and other services can read them with their own consumer groups. Needs
-Triton and Kafka (for example Confluent Platform).
-
-```
-broker-service ──▶ Kafka: easytrade.trades ──▶ fraud-detection-service ──▶ Triton (AI accelerator)
-                                                         │
-                                                         ▼
-                                          Kafka: easytrade.fraud-scores ──▶ fraud-dashboard
-```
-
-Either way the score is informational: trading never waits on it, and if Triton or Kafka is
-down, trades carry on as normal. [fraud-detection/README.md](fraud-detection/README.md) walks
-through both options, and covers Triton metrics in OpenShift monitoring and how the model was
-trained and compiled for the accelerator.
 
 ## How this fork differs from upstream
 
@@ -319,8 +321,9 @@ repository are upstream's and work unchanged:
 - `.vscode/` configures the [Dynatrace MCP server](https://github.com/dynatrace-oss/dynatrace-mcp)
   for GitHub Copilot in VS Code.
 
-Versioning and release automation in `.github/` belong to upstream's CI, and aren't used for
-the s390x images.
+Upstream's GitHub Actions workflows, which build and release to Dynatrace's own registries,
+aren't included: this fork's images are built with
+[`scripts/build-s390x.sh`](scripts/build-s390x.sh).
 
 ## Credits
 
