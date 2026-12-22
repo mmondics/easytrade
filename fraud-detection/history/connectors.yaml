@@ -1,0 +1,73 @@
+# Copies both fraud detection topics into the history database, from the oldest message on.
+#
+# The topics hold plain JSON with no schema, which the JDBC connector can't use by itself.
+# value.converter.schema.content supplies one, so the producers stay as they are. A new
+# message field needs adding to the schema here, to the renames, and to the table.
+#
+# If the database is down, the connector stops instead of skipping messages. Kafka keeps
+# them for 7 days, and the connector carries on from where it stopped.
+apiVersion: platform.confluent.io/v1beta1
+kind: Connector
+metadata:
+  name: trades-to-history
+  namespace: confluent
+spec:
+  class: io.confluent.connect.jdbc.JdbcSinkConnector
+  taskMax: 3
+  connectClusterRef:
+    name: connect
+  restartPolicy:
+    type: OnFailure
+    maxRetry: 100
+  configs:
+    topics: "easytrade.trades"
+    # stringtype=unspecified lets Postgres turn JSON strings into uuid and timestamptz.
+    connection.url: "jdbc:postgresql://history-db.easytrade-history.svc.cluster.local:5432/history?stringtype=unspecified"
+    connection.user: "${file:/mnt/secrets/history-db-credentials/history-db.properties:username}"
+    connection.password: "${file:/mnt/secrets/history-db-credentials/history-db.properties:password}"
+    table.name.format: "trade_events"
+    auto.create: "false"
+    auto.evolve: "false"
+    insert.mode: "upsert"
+    pk.mode: "kafka"
+    pk.fields: "kafka_topic,kafka_partition,kafka_offset"
+    key.converter: "org.apache.kafka.connect.storage.StringConverter"
+    value.converter: "org.apache.kafka.connect.json.JsonConverter"
+    value.converter.schemas.enable: "true"
+    value.converter.schema.content: '{"type":"struct","optional":false,"fields":[{"field":"schemaVersion","type":"int32","optional":false},{"field":"tradeId","type":"string","optional":true},{"field":"accountId","type":"string","optional":false},{"field":"instrumentId","type":"string","optional":false},{"field":"direction","type":"string","optional":false},{"field":"quantity","type":"double","optional":false},{"field":"price","type":"double","optional":false},{"field":"succeeded","type":"boolean","optional":false},{"field":"failureReason","type":"string","optional":true},{"field":"timestamp","type":"string","optional":false}]}'
+    transforms: "rename"
+    transforms.rename.type: "org.apache.kafka.connect.transforms.ReplaceField$Value"
+    transforms.rename.renames: "schemaVersion:schema_version,tradeId:trade_id,accountId:account_id,instrumentId:instrument_id,failureReason:failure_reason,timestamp:traded_at"
+---
+apiVersion: platform.confluent.io/v1beta1
+kind: Connector
+metadata:
+  name: fraud-scores-to-history
+  namespace: confluent
+spec:
+  class: io.confluent.connect.jdbc.JdbcSinkConnector
+  taskMax: 3
+  connectClusterRef:
+    name: connect
+  restartPolicy:
+    type: OnFailure
+    maxRetry: 100
+  configs:
+    topics: "easytrade.fraud-scores"
+    # stringtype=unspecified lets Postgres turn JSON strings into uuid and timestamptz.
+    connection.url: "jdbc:postgresql://history-db.easytrade-history.svc.cluster.local:5432/history?stringtype=unspecified"
+    connection.user: "${file:/mnt/secrets/history-db-credentials/history-db.properties:username}"
+    connection.password: "${file:/mnt/secrets/history-db-credentials/history-db.properties:password}"
+    table.name.format: "fraud_scores"
+    auto.create: "false"
+    auto.evolve: "false"
+    insert.mode: "upsert"
+    pk.mode: "kafka"
+    pk.fields: "kafka_topic,kafka_partition,kafka_offset"
+    key.converter: "org.apache.kafka.connect.storage.StringConverter"
+    value.converter: "org.apache.kafka.connect.json.JsonConverter"
+    value.converter.schemas.enable: "true"
+    value.converter.schema.content: '{"type":"struct","optional":false,"fields":[{"field":"schemaVersion","type":"int32","optional":false},{"field":"tradeId","type":"string","optional":true},{"field":"accountId","type":"string","optional":false},{"field":"instrumentId","type":"string","optional":false},{"field":"direction","type":"string","optional":false},{"field":"succeeded","type":"boolean","optional":false},{"field":"score","type":"double","optional":false},{"field":"model","type":"string","optional":false},{"field":"features","type":"array","items":{"type":"double","optional":false},"optional":true},{"field":"tradeTimestamp","type":"string","optional":false},{"field":"scoredAt","type":"string","optional":false}]}'
+    transforms: "rename"
+    transforms.rename.type: "org.apache.kafka.connect.transforms.ReplaceField$Value"
+    transforms.rename.renames: "schemaVersion:schema_version,tradeId:trade_id,accountId:account_id,instrumentId:instrument_id,tradeTimestamp:traded_at,scoredAt:scored_at"

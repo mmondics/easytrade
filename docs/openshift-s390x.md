@@ -143,6 +143,7 @@ so some s390x images would be scheduled onto x86 nodes.
 EasyTrade can score every quick buy and sell with a fraud detection model running on an
 NVIDIA Triton Inference Server, using the IBM Z / LinuxONE on-chip AI accelerator. Trades
 reach the model either directly from broker-service, or through a Kafka pipeline with
-fraud-detection-service and a live dashboard, fraud-dashboard. It's off by default. To deploy Triton and turn on either option,
-follow
+fraud-detection-service and a live dashboard, fraud-dashboard. The Kafka option can also
+keep a long-term history of trades and scores in PostgreSQL. It's all off by default. To
+deploy Triton and turn on either option, follow
 [fraud-detection/README.md](https://github.com/mmondics/easytrade/blob/main/fraud-detection/README.md).

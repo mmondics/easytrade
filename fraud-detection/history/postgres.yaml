@@ -1,0 +1,143 @@
+# The history database: long-term storage for both fraud detection Kafka topics.
+# It's separate from EasyTrade's own database. The login comes from the history-db-user secret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: history-db-schema
+  namespace: easytrade-history
+data:
+  # The image runs this on every start, once the database and user exist (its
+  # postgresql-init hook runs too early, before either does), so the schema is re-runnable.
+  create-schema.sh: |
+    psql -v ON_ERROR_STOP=1 -q -1 -d "$POSTGRESQL_DATABASE" -f "$APP_DATA/src/postgresql-start/schema.sql"
+  schema.sql: |
+    -- One row per Kafka message. The key is the message's position in Kafka, so a message
+    -- delivered twice is stored once. (tradeId can't be the key: failed trades have none.)
+    CREATE TABLE IF NOT EXISTS trade_events (
+        kafka_topic     text        NOT NULL,
+        kafka_partition integer     NOT NULL,
+        kafka_offset    bigint      NOT NULL,
+        schema_version  integer     NOT NULL,
+        trade_id        uuid,
+        account_id      uuid        NOT NULL,
+        instrument_id   uuid        NOT NULL,
+        direction       text        NOT NULL,
+        quantity        numeric(18, 8) NOT NULL,
+        price           numeric(18, 8) NOT NULL,
+        succeeded       boolean     NOT NULL,
+        failure_reason  text,
+        traded_at       timestamptz NOT NULL,
+        PRIMARY KEY (kafka_topic, kafka_partition, kafka_offset)
+    );
+    CREATE INDEX IF NOT EXISTS trade_events_traded_at ON trade_events (traded_at);
+    CREATE INDEX IF NOT EXISTS trade_events_account ON trade_events (account_id, traded_at);
+
+    CREATE TABLE IF NOT EXISTS fraud_scores (
+        kafka_topic     text        NOT NULL,
+        kafka_partition integer     NOT NULL,
+        kafka_offset    bigint      NOT NULL,
+        schema_version  integer     NOT NULL,
+        trade_id        uuid,
+        account_id      uuid        NOT NULL,
+        instrument_id   uuid        NOT NULL,
+        direction       text        NOT NULL,
+        succeeded       boolean     NOT NULL,
+        score           double precision NOT NULL,
+        model           text        NOT NULL,
+        features        double precision[],
+        traded_at       timestamptz NOT NULL,
+        scored_at       timestamptz NOT NULL,
+        PRIMARY KEY (kafka_topic, kafka_partition, kafka_offset)
+    );
+    CREATE INDEX IF NOT EXISTS fraud_scores_account ON fraud_scores (account_id, traded_at);
+
+    -- Each trade with its score, or a null score if it was never scored.
+    CREATE OR REPLACE VIEW scored_trades AS
+    SELECT t.traded_at, t.trade_id, t.account_id, t.instrument_id, t.direction, t.quantity,
+           t.price, t.succeeded, t.failure_reason, s.score, s.model, s.scored_at
+    FROM trade_events t
+    LEFT JOIN fraud_scores s USING (account_id, instrument_id, direction, traded_at);
+
+    ALTER TABLE trade_events OWNER TO history;
+    ALTER TABLE fraud_scores OWNER TO history;
+    ALTER VIEW scored_trades OWNER TO history;
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: history-db
+  namespace: easytrade-history
+spec:
+  selector:
+    app: history-db
+  ports:
+    - name: postgresql
+      port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: history-db
+  namespace: easytrade-history
+spec:
+  serviceName: history-db
+  replicas: 1
+  selector:
+    matchLabels:
+      app: history-db
+  template:
+    metadata:
+      labels:
+        app: history-db
+    spec:
+      containers:
+        - name: postgresql
+          image: registry.redhat.io/rhel9/postgresql-18:latest
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRESQL_DATABASE
+              value: history
+            - name: POSTGRESQL_USER
+              valueFrom: {secretKeyRef: {name: history-db-user, key: username}}
+            - name: POSTGRESQL_PASSWORD
+              valueFrom: {secretKeyRef: {name: history-db-user, key: password}}
+          lifecycle:
+            preStop:
+              exec:
+                # Close client connections and shut down cleanly. By default Postgres waits
+                # for clients to leave, and the connectors never do, so it would be killed.
+                command: [bash, -c, "pg_ctl stop -m fast -D /var/lib/pgsql/data/userdata"]
+          readinessProbe:
+            exec:
+              command: [/usr/libexec/check-container]
+            initialDelaySeconds: 5
+          livenessProbe:
+            exec:
+              command: [/usr/libexec/check-container, --live]
+            initialDelaySeconds: 120
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/pgsql/data
+            - name: schema
+              mountPath: /opt/app-root/src/postgresql-start
+      volumes:
+        - name: schema
+          configMap:
+            name: history-db-schema
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 10Gi

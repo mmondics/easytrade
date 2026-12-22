@@ -8,13 +8,16 @@ This fork runs EasyTrade 2.0 on **Red Hat OpenShift on IBM Z and LinuxONE (s390x
 also adds optional **real-time fraud detection**: every quick buy and sell is scored by a
 neural network on the processor's on-chip AI accelerator, served by IBM Z Accelerated for
 NVIDIA Triton Inference Server. Trades reach the model either directly from broker-service,
-or through a Kafka pipeline whose topics other services can read too.
+or through a Kafka pipeline, which also feeds a live dashboard and a long-term history
+database from the same stream of trades.
 
 | I want to… | Go to |
 | --- | --- |
 | Run EasyTrade on OpenShift on IBM Z / LinuxONE | [Quick start](#quick-start-openshift-on-ibm-z--linuxone), then [docs/openshift-s390x.md](docs/openshift-s390x.md) |
 | Run it on a cluster with both s390x and x86 nodes | [Mixed-architecture clusters](docs/openshift-s390x.md#mixed-architecture-clusters) |
-| Add fraud detection | [fraud-detection/README.md](fraud-detection/README.md) |
+| Add fraud detection | [Fraud detection](#fraud-detection), then [fraud-detection/README.md](fraud-detection/README.md) |
+| Use the trades for more than one thing with Kafka | [Kafka: one stream of trades, many uses](#kafka-one-stream-of-trades-many-uses) |
+| Keep and query trade history | [fraud-detection/history/README.md](fraud-detection/history/README.md) |
 | Build the s390x images myself | [docs/openshift-s390x.md, step 1](docs/openshift-s390x.md#1-build-the-images) |
 | Understand the app itself | [About EasyTrade](#about-easytrade) |
 
@@ -59,35 +62,98 @@ registry, and upgrading.
 ## Fraud detection
 
 An optional step after installing EasyTrade. Each quick buy and sell gets a fraud score from
-0 (looks normal) to 1 (looks suspicious), computed by a model on Triton running on the AI
-accelerator. Choose how trades reach the model:
+0 (looks normal) to 1 (looks suspicious). A small neural network computes it on the
+processor's on-chip AI accelerator, served by Triton.
 
-**Option A, direct.** broker-service calls Triton before placing each trade and logs the
-score. Needs only Triton.
+In the simplest setup, broker-service calls Triton directly before placing each trade and
+logs the score. This needs only Triton:
 
 ```
 broker-service ──▶ Triton (AI accelerator)          🧠 Fraud score for BuyAssets: 0.6875
 ```
 
-**Option B, Kafka pipeline.** broker-service publishes each trade to Kafka.
-[fraud-detection-service](src/fraud-detection-service/README.md) scores it and publishes the
-score to a second topic. [fraud-dashboard](src/fraud-dashboard/README.md) charts both topics
-live in the browser, and other services can read them with their own consumer groups. Needs
-Triton and Kafka (for example Confluent Platform).
+The score is informational. Trading carries on as normal if Triton is down.
 
-```
-broker-service ──▶ Kafka: easytrade.trades ──▶ fraud-detection-service ──▶ Triton (AI accelerator)
-                              │                           │
-                              │                           ▼
-                              │             Kafka: easytrade.fraud-scores
-                              │                           │
-                              └────▶ fraud-dashboard ◀────┘
+[fraud-detection/README.md](fraud-detection/README.md) has the setup steps. It also covers
+Triton metrics in OpenShift monitoring, and how the model was trained and compiled for the
+accelerator.
+
+Calling the model directly means only broker-service ever sees the trade and its score. To
+let other services use them too, send the trades through Kafka instead, as described next.
+
+## Kafka: one stream of trades, many uses
+
+This demo uses **Confluent Platform**, Confluent's enterprise distribution of Apache Kafka,
+running on the same OpenShift cluster on IBM Z / LinuxONE.
+
+With Kafka in the middle, broker-service publishes each trade once, to a **topic**, and
+doesn't need to know who reads it. Kafka keeps the messages for 7 days, and every reader
+gets all of them at its own pace. A new use for the data means adding a reader, not changing
+the trading code.
+
+![One stream of trades through Confluent Kafka: fraud-detection-service scores them with Triton, fraud-dashboard charts them live, and Kafka Connect stores them in PostgreSQL](images/kafka-streams.svg)
+
+The same two topics serve three uses here:
+
+| Use | What reads the topics | What you get |
+| --- | --- | --- |
+| **Fraud detection** | [fraud-detection-service](src/fraud-detection-service/README.md) | A score for every trade moments after it happens |
+| **Live analytics** | [fraud-dashboard](src/fraud-dashboard/README.md) | A web page that charts trades and scores as they arrive |
+| **Long-term retention and reporting** | [Kafka Connect](fraud-detection/history/README.md) | Every trade and score in PostgreSQL, kept past Kafka's 7 days and open to SQL |
+
+### The bigger picture: a streamhouse
+
+Many organizations run two separate data systems: a streaming one that reacts to events now,
+and a warehouse or data lake, loaded in batches, that answers questions about the past. The
+two need separate pipelines, and their answers can drift apart.
+
+A **streamhouse** (short for *streaming lakehouse*) brings them together. Events are captured
+once, as they happen, in a durable log that can be replayed. Real-time applications, analytics
+and long-term storage are all fed from that log, so they all work from the same facts. IBM's
+[streamhouse guide](https://www.ibm.com/think/topics/streamhouse-architecture-guide)
+describes the architecture in full.
+
+Kafka is the log at the center, and that's the part EasyTrade demonstrates: one trade, published
+once, is scored for fraud, charted live and stored for later. It isn't a complete streamhouse.
+A full one usually adds a stream processor such as Apache Flink, and keeps its history in open
+table formats such as Apache Iceberg, which many query engines can share. Here,
+fraud-detection-service does the processing and PostgreSQL holds the history, which is simpler
+to run and enough for a demo. Because the topics are the shared starting point, you could add
+those pieces later without changing EasyTrade.
+
+### Fraud detection through Kafka
+
+broker-service publishes each trade after processing it. fraud-detection-service reads the
+trade, asks Triton for a score, and publishes the score to a second topic. Compared with
+calling Triton directly:
+
+- the score comes just after the trade instead of before it, so scoring never delays a trade,
+- failed trades are scored too, such as an order the account can't pay for,
+- any other service can use the trades and the scores.
+
+You need Triton and Confluent Platform. (Other Kafka distributions should work too, with a
+different address and topics you create yourself.) Follow
+[fraud-detection/README.md](fraud-detection/README.md), using option B. Use this or the
+direct setup, not both, or every trade is scored twice.
+
+### Long-term history in PostgreSQL
+
+Kafka Connect copies both topics into a PostgreSQL database of their own, using Confluent's
+JDBC sink connector and no custom code. One query then shows each trade with its score,
+however long ago it happened:
+
+```sql
+SELECT traded_at, direction, quantity, price, succeeded, score
+FROM scored_trades
+WHERE score >= 0.7
+ORDER BY traded_at DESC;
 ```
 
-Either way the score is informational: trading never waits on it, and if Triton or Kafka is
-down, trades carry on as normal. [fraud-detection/README.md](fraud-detection/README.md) walks
-through both options, and covers Triton metrics in OpenShift monitoring and how the model was
-trained and compiled for the accelerator.
+If the database goes down, trading and scoring carry on. The messages wait in Kafka, and the
+connectors catch up when it's back. Once fraud detection through Kafka is running, follow
+[fraud-detection/history/README.md](fraud-detection/history/README.md) to add it.
+
+This is separate from EasyTrade's own database, covered in the next section.
 
 ## Keep the database across restarts
 
@@ -148,6 +214,7 @@ permitted`, because NFS usually won't let root change file ownership.
 | broker-service | Optional fraud scoring, either by calling Triton directly or by publishing trade events to Kafka ([broker-service README](src/broker-service/README.md#fraud-detection-direct)). Its s390x image compiles librdkafka, the native Kafka client, which has no s390x package new enough. |
 | fraud-detection-service | New Go service for the Kafka option: scores trade events from Kafka with Triton and publishes the scores to Kafka ([README](src/fraud-detection-service/README.md)). |
 | fraud-dashboard | New Go service for the Kafka option: a live web dashboard of the trades and their fraud scores, read from both topics ([README](src/fraud-dashboard/README.md)). |
+| Trade history | For the Kafka option: Kafka Connect copies both topics into a separate PostgreSQL database ([README](fraud-detection/history/README.md)). |
 | loadgen | Off by default. It drives a real browser, and Chromium isn't built for s390x; the image uses Firefox ESR instead but hasn't been tested on s390x. background-service still generates steady synthetic traffic. |
 | offer-service | Fixes an upstream bug that returned HTTP 500 for an empty product filter. |
 
@@ -328,4 +395,4 @@ aren't included: this fork's images are built with
 ## Credits
 
 EasyTrade is by [Dynatrace](https://github.com/Dynatrace/easytrade). This fork adds the
-s390x port and fraud detection.
+s390x port, fraud detection and the Kafka pipeline.

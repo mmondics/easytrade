@@ -15,6 +15,7 @@ trading to the model:
 | When the score is made | Before the trade is placed | Just after the trade, asynchronously |
 | Where the score goes | broker-service log | fraud-detection-service log, the `easytrade.fraud-scores` topic, and a live dashboard |
 | Other services can use the data | No | Yes: any service can read the trades and scores topics |
+| Long-term history | No | Optional: [copy both topics to PostgreSQL](history/README.md) |
 | Failed trades scored | No | Yes, with `succeeded = 0` |
 
 In both, the score is informational. It never blocks a trade, and if Triton (or Kafka) is
@@ -27,6 +28,7 @@ down, trading goes on as normal. Pick one; with both on, every trade is scored t
 - [2B. Turn on the Kafka pipeline](#2b-turn-on-the-kafka-pipeline)
 - [3. See it work](#3-see-it-work)
 - [Switching options or turning it off](#switching-options-or-turning-it-off)
+- [Optional: keep a long-term history in PostgreSQL](#optional-keep-a-long-term-history-in-postgresql)
 - [Optional: send test trades from your workstation](#optional-send-test-trades-from-your-workstation)
 - [Optional: Triton metrics in OpenShift monitoring](#optional-triton-metrics-in-openshift-monitoring)
 - [Reference: the model](#reference-the-model)
@@ -104,6 +106,9 @@ recent data in memory.) For example:
 
 - read `easytrade.fraud-scores` to raise alerts or feed a dashboard,
 - read `easytrade.trades` to score trades with a different model, or to keep an audit trail.
+
+The [history database](history/README.md) is a working example of the last one: Kafka Connect
+copies both topics into PostgreSQL.
 
 A new group can start at the oldest message still kept, 7 days back, or only take new
 ones. Run it in the cluster and connect to the same bootstrap address
@@ -340,6 +345,12 @@ Switching from B to A, or turning B off, removes fraud-detection-service, fraud-
 and the dashboard's route. The Kafka topics
 and their messages stay until you delete them with
 `oc delete -n confluent -f fraud-detection/kafka-topics.yaml`.
+
+## Optional: keep a long-term history in PostgreSQL
+
+Option B only. Kafka deletes messages after 7 days. To keep every trade and score for longer,
+and query them with SQL, copy both topics into a PostgreSQL database with Kafka Connect.
+Follow [history/README.md](history/README.md).
 
 ## Optional: send test trades from your workstation
 
