@@ -9,4 +9,6 @@ spec:
   resources:
     requests:
       storage: 5Gi
-  # storageClassName: my-storage-class # change this if you want a specific storageClass. will use default if left commented out.
+  # Must support ReadWriteMany file volumes. Uses the cluster's default storage class if left
+  # commented out. With OpenShift Data Foundation, use ocs-storagecluster-cephfs.
+  # storageClassName: my-storage-class

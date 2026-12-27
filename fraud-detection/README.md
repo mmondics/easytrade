@@ -151,8 +151,10 @@ You need:
 - An **IBM Cloud API key** that can pull from the IBM Z and LinuxONE Container Registry
   (`icr.io/ibmz`). The [IBM Z and LinuxONE Container Registry
   page](https://ibm.github.io/ibm-z-oss-hub/main/main.html) explains how to get one.
-- A default storage class, or one you name in
-  [`triton-models-pvc.yaml`](triton-models-pvc.yaml). The volume is 5 GiB.
+- A storage class that supports `ReadWriteMany` file volumes, such as CephFS or NFS, for the
+  5 GiB model volume. If your cluster's default class doesn't, name one that does in
+  [`triton-models-pvc.yaml`](triton-models-pvc.yaml). With OpenShift Data Foundation, the
+  default is often Ceph RBD, which doesn't work here; use `ocs-storagecluster-cephfs`.
 - **For option B only, Kafka.** The files here assume Confluent Platform deployed by
   Confluent for Kubernetes in a project called `confluent`, with a `Kafka` resource named
   `kafka`, as in [Confluent-LinuxONE-Mirror](https://github.com/mmondics/Confluent-LinuxONE-Mirror)
@@ -186,6 +188,15 @@ oc -n easytrade apply -f model-uploader.yaml
 oc -n easytrade wait --for=condition=Ready pod/model-uploader --timeout=5m
 oc -n easytrade cp fraud_triton_model_repo model-uploader:/models/
 ```
+
+If the pod never becomes ready, run `oc -n easytrade describe pvc triton-models-pvc`. A message
+such as `multi node access modes are only supported on rbd block type volumes` means the storage
+class doesn't support `ReadWriteMany`. Delete the pod and the claim, set `storageClassName` in
+`triton-models-pvc.yaml`, and apply both files again.
+
+The pod asks for the `anyuid` policy that you granted when you installed EasyTrade. Without it,
+OpenShift can run the pod as a user that can't write to the volume, and the copy fails with
+`Permission denied`.
 
 **Deploy Triton.** This creates the `triton-accelerated` deployment and the
 `svc-triton-accelerated` service (port 8000 HTTP, 8001 gRPC, 8002 metrics).
