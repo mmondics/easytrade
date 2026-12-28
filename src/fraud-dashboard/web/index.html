@@ -566,13 +566,19 @@ function drawScatter(rows) {
 
   const scored = rows.filter((r) => r.score !== null);
   scatterPoints = scored.map((r) => ({ r, px: x(r.t), py: y(r.score) }));
+  // With many trades, outlines would cover the dots beneath them and wash out the busy
+  // part, so the dots get smaller and see-through instead: more trades, stronger color.
+  const dense = scored.length > 500;
+  const placed = dense
+    ? { r: 2.5, "fill-opacity": 0.45 }
+    : { r: 4.5, stroke: "var(--surface)", "stroke-width": 2 };
+  const failed = dense
+    ? { r: 3, fill: "none", "stroke-width": 1.5 }
+    : { r: 4.5, fill: "var(--surface)", "stroke-width": 2 };
   const g = el("g", {}, svg);
   for (const p of scatterPoints) {
-    if (p.r.succeeded) {
-      el("circle", { cx: p.px, cy: p.py, r: 4.5, fill: color(p.r.direction), stroke: "var(--surface)", "stroke-width": 2 }, g);
-    } else {
-      el("circle", { cx: p.px, cy: p.py, r: 4.5, fill: "var(--surface)", stroke: color(p.r.direction), "stroke-width": 2 }, g);
-    }
+    const c = color(p.r.direction);
+    el("circle", { cx: p.px, cy: p.py, ...(p.r.succeeded ? { ...placed, fill: c } : { ...failed, stroke: c }) }, g);
   }
   if (!scored.length) emptyNote(svg, w, hgt / 1.1, noScoresText());
 
