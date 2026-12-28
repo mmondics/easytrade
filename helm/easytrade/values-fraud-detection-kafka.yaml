@@ -26,6 +26,10 @@ broker-service:
   env:
     KAFKA_BOOTSTRAP_SERVERS: "kafka.confluent.svc.cluster.local:9071"
     KAFKA_TRADES_TOPIC: "easytrade.trades"
+    # How long to wait for more trades before sending a batch to Kafka, in milliseconds.
+    # 0 sends each trade at once, for the fastest score. Raise it (the default is 5) for
+    # fewer, larger requests under heavy load. Needs the 2.0.1 broker-service image.
+    KAFKA_LINGER_MS: "0"
 
 fraud-detection-service:
   enabled: true

@@ -20,6 +20,7 @@
         public const string FraudPreprocessing = "FRAUD_PREPROCESSING";
         public const string KafkaBootstrapServers = "KAFKA_BOOTSTRAP_SERVERS";
         public const string KafkaTradesTopic = "KAFKA_TRADES_TOPIC";
+        public const string KafkaLingerMs = "KAFKA_LINGER_MS";
         public const string BuildVersion = "BuildVersion";
         public const string BuildDate = "BuildDate";
         public const string BuildCommit = "BuildCommit";

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Confluent.Kafka;
 using EasyTrade.BrokerService.Helpers;
 
@@ -11,6 +12,8 @@ namespace EasyTrade.BrokerService.Entities.Trades.Events;
 ///                            kafka.confluent.svc.cluster.local:9071. Empty or unset turns
 ///                            publishing off.
 ///   KAFKA_TRADES_TOPIC       Topic to publish to. Default: easytrade.trades.
+///   KAFKA_LINGER_MS          How long to wait for more events before sending a batch, in
+///                            milliseconds. 0 sends each event at once. Default: 5.
 ///
 /// Confluent.Kafka wraps the native librdkafka library. Its NuGet package has none for
 /// s390x, so the s390x image compiles one and puts it in the app directory as
@@ -22,6 +25,10 @@ namespace EasyTrade.BrokerService.Entities.Trades.Events;
 public sealed class KafkaTradeEventPublisher : ITradeEventPublisher, IDisposable
 {
     public const string DefaultTopic = "easytrade.trades";
+    public const double DefaultLingerMs = 5;
+
+    // The range librdkafka accepts for linger.ms.
+    private const double MaxLingerMs = 900_000;
     private static readonly TimeSpan FlushTimeout = TimeSpan.FromSeconds(5);
 
     private readonly ILogger _logger;
@@ -37,6 +44,7 @@ public sealed class KafkaTradeEventPublisher : ITradeEventPublisher, IDisposable
         _topic = configuration[Constants.KafkaTradesTopic] is { Length: > 0 } topic
             ? topic
             : DefaultTopic;
+        LingerMs = ReadLingerMs(configuration[Constants.KafkaLingerMs]);
 
         var bootstrapServers = configuration[Constants.KafkaBootstrapServers];
         if (string.IsNullOrWhiteSpace(bootstrapServers))
@@ -59,7 +67,7 @@ public sealed class KafkaTradeEventPublisher : ITradeEventPublisher, IDisposable
                     // and cap the local queue, so an outage can't pile up memory.
                     MessageTimeoutMs = 30_000,
                     QueueBufferingMaxMessages = 100_000,
-                    LingerMs = 5,
+                    LingerMs = LingerMs,
                 }
             )
                 .SetErrorHandler(
@@ -69,9 +77,10 @@ public sealed class KafkaTradeEventPublisher : ITradeEventPublisher, IDisposable
                 .Build();
 
             _logger.LogInformation(
-                "Publishing trade events to Kafka topic {topic} at {bootstrapServers}",
+                "Publishing trade events to Kafka topic {topic} at {bootstrapServers}, linger {lingerMs} ms",
                 _topic,
-                bootstrapServers
+                bootstrapServers,
+                LingerMs
             );
         }
         catch (Exception ex)
@@ -88,6 +97,37 @@ public sealed class KafkaTradeEventPublisher : ITradeEventPublisher, IDisposable
     }
 
     public bool Enabled => _producer is not null;
+
+    public double LingerMs { get; }
+
+    /// <summary>
+    /// Parses KAFKA_LINGER_MS. Unset means the default; so does an invalid value, with a
+    /// warning, because a bad setting must not stop trades or their events.
+    /// </summary>
+    private double ReadLingerMs(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return DefaultLingerMs;
+        }
+
+        if (
+            double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var lingerMs)
+            && lingerMs is >= 0 and <= MaxLingerMs
+        )
+        {
+            return lingerMs;
+        }
+
+        _logger.LogWarning(
+            "{setting} must be a number from 0 to {max}, not {value}; using {default}",
+            Constants.KafkaLingerMs,
+            MaxLingerMs,
+            value,
+            DefaultLingerMs
+        );
+        return DefaultLingerMs;
+    }
 
     public void Publish(TradeEvent tradeEvent)
     {

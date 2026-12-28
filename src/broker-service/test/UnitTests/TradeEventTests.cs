@@ -85,4 +85,56 @@ public class TradeEventTests
         // Assert
         Assert.False(publisher.Enabled);
     }
+
+    [Theory]
+    [InlineData("0", 0)]
+    [InlineData("0.5", 0.5)]
+    [InlineData("20", 20)]
+    [InlineData("900000", 900_000)]
+    public void Publisher_WithValidLinger_ShouldUseIt(string value, double expected)
+    {
+        // Arrange & Act
+        using var publisher = PublisherWithLinger(value, new Mock<ILogger<KafkaTradeEventPublisher>>());
+        // Assert
+        Assert.Equal(expected, publisher.LingerMs);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("-1")]
+    [InlineData("900001")]
+    [InlineData("NaN")]
+    [InlineData("fast")]
+    public void Publisher_WithMissingOrInvalidLinger_ShouldUseDefault(string? value)
+    {
+        // Arrange & Act
+        using var publisher = PublisherWithLinger(value, new Mock<ILogger<KafkaTradeEventPublisher>>());
+        // Assert
+        Assert.Equal(KafkaTradeEventPublisher.DefaultLingerMs, publisher.LingerMs);
+    }
+
+    [Fact]
+    public void Publisher_WithInvalidLinger_ShouldLogWarning()
+    {
+        // Arrange
+        var logger = new Mock<ILogger<KafkaTradeEventPublisher>>();
+        // Act
+        using var publisher = PublisherWithLinger("fast", logger);
+        // Assert
+        Assert.Contains(logger.Invocations, i => i.Arguments.Contains(LogLevel.Warning));
+    }
+
+    private static KafkaTradeEventPublisher PublisherWithLinger(
+        string? lingerMs,
+        Mock<ILogger<KafkaTradeEventPublisher>> logger
+    ) =>
+        new(
+            new ConfigurationBuilder()
+                .AddInMemoryCollection(
+                    new Dictionary<string, string?> { [Constants.KafkaLingerMs] = lingerMs }
+                )
+                .Build(),
+            logger.Object
+        );
 }

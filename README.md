@@ -24,8 +24,8 @@ database from the same stream of trades.
 ## Quick start: OpenShift on IBM Z / LinuxONE
 
 Ready-made s390x images for every service are on quay.io
-(`quay.io/mmondics/easytrade-<service>:2.0-s390x`, and `2.0.1-s390x` for
-`fraud-dashboard`). The values file
+(`quay.io/mmondics/easytrade-<service>:2.0-s390x`, except `2.0.1-s390x` for
+`fraud-dashboard` and `2.0.1-s390x-fraud-kafka` for `broker-service`). The values file
 [`helm/easytrade/values-openshift-s390x.yaml`](helm/easytrade/values-openshift-s390x.yaml)
 points the Helm chart at them and switches the database to Postgres. You need `oc` and
 `helm`, logged in to the cluster, and a clone of this repository.

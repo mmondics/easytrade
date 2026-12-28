@@ -42,7 +42,7 @@ broker-service:
     #   direct: broker-service calls Triton itself         -> values-fraud-detection-direct.yaml
     #   Kafka:  broker-service publishes trade events, and
     #           fraud-detection-service scores them        -> values-fraud-detection-kafka.yaml
-    tag: 2.0-s390x-fraud-kafka
+    tag: 2.0.1-s390x-fraud-kafka
   env:
     # Direct mode. TRITON_FRAUD_URL is the Triton service in the same namespace;
     # "fraud_ensemble" scales the raw inputs on the server. To scale them here and call

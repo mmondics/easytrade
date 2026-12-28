@@ -106,3 +106,4 @@ Each delivered event is logged:
 | -------------------- | ----------- |
 | `KAFKA_BOOTSTRAP_SERVERS` | Kafka bootstrap address, e.g. `kafka.confluent.svc.cluster.local:9071`. Empty or unset turns publishing off. |
 | `KAFKA_TRADES_TOPIC` | Topic to publish to. Default `easytrade.trades`. |
+| `KAFKA_LINGER_MS` | How long to wait for more events before sending a batch, in milliseconds. Default `5`. `0` sends each event at once, for the lowest latency; a higher value means fewer, larger requests under heavy load. |
