@@ -25,17 +25,34 @@ turning it on or off changes nothing else.
 
 - **Where this data comes from:** the pipeline, with a live count of the messages read
   from each topic, and a short explanation.
-- **Summary:** trades and scores in the window, how many were flagged, the average score,
+- **Time range:** what the rest of the page covers, see below.
+- **Summary:** trades and scores in the time range, how many were flagged, the average score,
   and the median time from a trade to its score.
 - **Fraud score of each trade:** one dot per trade over time, with the flag threshold.
   Failed trades are hollow.
 - **How scores are spread:** trades per score range, buys and sells.
-- **Trades per minute:** buys and sells, from the trades topic.
-- **Latest trades:** the newest 60, with their scores. Hovering a row shows the topic,
+- **Trades over time:** buys and sells, from the trades topic. The bars get finer as you
+  zoom in, from one a minute over an hour to one a second over a minute.
+- **Latest trades:** the newest 60 in the time range, with their scores. Hovering a row shows the topic,
   partition and offset of the messages it came from.
 
 Each chart has a **Table** button that shows its numbers as a table. The page follows the
 browser's light or dark setting.
+
+### Changing the time range
+
+The page starts by following all of its history. To look closer, for example at a load
+test:
+
+- **Follow a shorter window:** pick one of the buttons, such as **1m** or **5m**.
+- **Zoom in:** drag across either time chart. **Zoom out**, or a double-click on the chart,
+  doubles the range, and **Earlier** and **Later** move it by half its length.
+- **Pick exact times:** fill in **From** and **To**, then **Apply**.
+- **Hold still:** **Pause** freezes the current window.
+
+A range you zoomed to, picked or paused stays put while newer trades arrive, and the page
+keeps its trades even after they leave the history. **Resume** follows the newest
+trades again. Reloading the page returns to all of the history.
 
 ## How it works
 

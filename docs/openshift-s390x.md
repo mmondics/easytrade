@@ -1,7 +1,8 @@
 # Running on OpenShift on IBM Z / LinuxONE (s390x)
 
 EasyTrade runs on OpenShift on IBM Z and LinuxONE with Postgres as its database.
-Prebuilt s390x images are on quay.io as `quay.io/mmondics/easytrade-<service>:2.0-s390x`,
+Prebuilt s390x images are on quay.io as `quay.io/mmondics/easytrade-<service>:2.0-s390x`
+(`2.0.1-s390x` for `fraud-dashboard`),
 and `helm/easytrade/values-openshift-s390x.yaml` points the Helm chart at them.
 To use them, skip to [Prepare the project](#2-prepare-the-project). To build your
 own, start with step 1.

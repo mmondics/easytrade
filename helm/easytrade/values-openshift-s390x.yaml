@@ -69,6 +69,8 @@ fraud-detection-service:
 fraud-dashboard:
   image:
     repository: quay.io/mmondics/easytrade-fraud-dashboard
+    # Newer than the other images: adds the time range controls.
+    tag: 2.0.1-s390x
 
 frontend:
   image:

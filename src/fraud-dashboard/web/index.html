@@ -98,6 +98,17 @@
   .explain strong { color: var(--ink); font-weight: 600; }
   .explain code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; color: var(--ink); background: var(--wash); padding: 1px 5px; border-radius: 4px; }
 
+  /* Time range */
+  .range { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; margin-bottom: 16px; padding: 10px 20px; }
+  .range-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .range .toggle { font-size: 13px; padding: 4px 8px; }
+  .range .toggle[aria-pressed="true"] { border-color: var(--buy); font-weight: 500; }
+  .range .toggle:disabled { opacity: 0.45; cursor: default; }
+  .range label { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 13px; }
+  .range input { font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; }
+  .range-status { flex-basis: 100%; color: var(--ink-2); font-size: 12.5px; }
+  .range-status.error { color: var(--critical); }
+
   /* Stat tiles */
   .tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
   .tile .label { color: var(--ink-2); font-size: 13px; }
@@ -109,6 +120,8 @@
   .row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
   .chart { position: relative; }
   .chart svg { display: block; width: 100%; overflow: visible; }
+  .chart svg.zoomable { cursor: crosshair; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  .brush { fill: var(--buy); fill-opacity: 0.15; stroke: var(--buy); pointer-events: none; }
   .chart svg:focus { outline: none; }
   .chart svg:focus-visible { outline: 2px solid var(--buy); outline-offset: 4px; border-radius: 4px; }
   .legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--ink-2); font-size: 12.5px; }
@@ -164,6 +177,7 @@
   @media (max-width: 1000px) {
     .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .row { grid-template-columns: minmax(0, 1fr); }
+    .range { position: static; }
   }
   @media (prefers-reduced-motion: reduce) {
     .pill.live .dot, .node.pulse::after, tr.fresh td { animation: none; }
@@ -240,10 +254,26 @@
     <p class="explain" id="explain">
       This page reads the two Kafka topics directly. It doesn't call EasyTrade or Triton, and it writes nothing.
       Each trade is matched to its score by account, instrument, direction and time, so failed trades, which have
-      no trade ID, are matched too. It shows the <strong id="window-text">last hour</strong>, and re-reads that much
+      no trade ID, are matched too. It keeps the <strong id="window-text">last hour</strong>, and re-reads that much
       from Kafka whenever it restarts. A trade is <strong>flagged</strong> when its score is
       <strong id="threshold-text">0.70</strong> or more.
     </p>
+  </section>
+
+  <section class="card range" aria-label="Time range">
+    <div class="range-group" id="presets" role="group" aria-label="Live window"></div>
+    <div class="range-group">
+      <button class="toggle" id="pause" type="button">Pause</button>
+      <button class="toggle" id="earlier" type="button" title="Move half a window earlier">← Earlier</button>
+      <button class="toggle" id="later" type="button" title="Move half a window later">Later →</button>
+      <button class="toggle" id="zoom-out" type="button" title="Double the time range">Zoom out</button>
+    </div>
+    <form class="range-group" id="range-form" novalidate>
+      <label>From <input type="datetime-local" step="1" id="range-from"></label>
+      <label>To <input type="datetime-local" step="1" id="range-to"></label>
+      <button class="toggle" type="submit">Apply</button>
+    </form>
+    <div class="range-status" id="range-status" role="status"></div>
   </section>
 
   <section class="tiles" aria-label="Summary">
@@ -259,14 +289,14 @@
       <div class="card-head">
         <div>
           <h2 id="scatter-title">Fraud score of each trade</h2>
-          <p class="sub">One dot per trade. Hover for details.</p>
+          <p class="sub">One dot per trade. Hover for details, drag to zoom in on a time range.</p>
         </div>
         <div class="head-tools">
           <div class="legend"><span><i class="key" style="background:var(--buy)"></i>Buy</span><span><i class="key" style="background:var(--sell)"></i>Sell</span><span><i class="key ring"></i>Failed trade</span></div>
           <button class="toggle" aria-pressed="false" data-chart="scatter-card">Table</button>
         </div>
       </div>
-      <svg id="scatter" height="300" tabindex="0" role="img" aria-label="Fraud score of each trade over time"></svg>
+      <svg id="scatter" class="zoomable" height="300" tabindex="0" role="img" aria-label="Fraud score of each trade over time"></svg>
       <div class="table-view" id="scatter-table"></div>
     </section>
 
@@ -290,14 +320,14 @@
     <div class="card-head">
       <div>
         <h2 id="rate-title">Trades per minute</h2>
-        <p class="sub">Read from <span class="mono" id="rate-topic">easytrade.trades</span>, including failed trades.</p>
+        <p class="sub">Read from <span class="mono" id="rate-topic">easytrade.trades</span>, including failed trades. Drag to zoom in.</p>
       </div>
       <div class="head-tools">
         <div class="legend"><span><i class="key rect" style="background:var(--buy)"></i>Buy</span><span><i class="key rect" style="background:var(--sell)"></i>Sell</span></div>
         <button class="toggle" aria-pressed="false" data-chart="rate-card">Table</button>
       </div>
     </div>
-    <svg id="rate" height="170" role="img" aria-label="Trades per minute"></svg>
+    <svg id="rate" class="zoomable" height="170" role="img" aria-label="Trades over time"></svg>
     <div class="table-view" id="rate-table"></div>
   </section>
 
@@ -339,6 +369,10 @@ const state = {
   scoresTopic: "easytrade.fraud-scores",
   fresh: new Set(),      // keys that just arrived, for the row highlight
   lastMessage: null,
+  // What the page shows: the last `ms` (all the history if null), or a fixed from..to.
+  view: { live: true, ms: null },
+  resumeMs: null,        // the live window that Resume returns to
+  dirty: true,           // something in view changed, so the charts need drawing again
 };
 
 const $ = (id) => document.getElementById(id);
@@ -379,18 +413,30 @@ const isFlagged = (r) => r.score !== null && r.score >= state.threshold;
 
 function windowText(ms) {
   const min = Math.round(ms / 60000);
+  if (min === 1) return "last minute";
   if (min === 60) return "last hour";
   if (min % 60 === 0) return `last ${min / 60} hours`;
   return `last ${min} minutes`;
 }
 
-// Rows inside the window, oldest first.
+// The time range on show, as { from, to }.
+function viewRange() {
+  const v = state.view;
+  if (!v.live) return { from: v.from, to: v.to };
+  const to = Date.now();
+  return { from: to - liveMs(), to };
+}
+const liveMs = () => state.view.ms || state.historyMs;
+// A live window has no upper limit, so a server clock slightly ahead of this one hides nothing.
+function inView(r) {
+  const v = state.view;
+  return v.live ? r.t >= Date.now() - liveMs() : r.t >= v.from && r.t < v.to;
+}
+
+// Rows in the time range on show, oldest first.
 function currentRows() {
-  const cutoff = Date.now() - state.historyMs;
   const out = [];
-  for (const r of state.rows.values()) {
-    if (r.t >= cutoff) out.push(r);
-  }
+  for (const r of state.rows.values()) if (inView(r)) out.push(r);
   out.sort((a, b) => a.t - b.t);
   return out;
 }
@@ -438,11 +484,23 @@ function countTicks(max) {
   for (let v = 0; v <= max + 1e-9; v += step) out.push(v);
   return out;
 }
+const TIME_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400].map((s) => s * 1000);
+// The smallest round step that splits span into at most `most` parts.
+function timeStep(span, most) {
+  return TIME_STEPS.find((s) => span / s <= most) || TIME_STEPS[TIME_STEPS.length - 1];
+}
+function stepText(ms) {
+  const [n, unit] = ms < 60000 ? [ms / 1000, "second"] : ms < 3600e3 ? [ms / 60000, "minute"] : [ms / 3600e3, "hour"];
+  return n === 1 ? unit : `${n} ${unit}s`;
+}
+// Clock times, with seconds only where they matter.
+const clock = (t) => (t % 60000 ? timeFmt : clockFmt).format(t);
+// A label at the right edge ends there, so it stays inside the card.
+const tickAnchor = (x, right) => (x > right - 20 ? "end" : "middle");
 function timeTicks(from, to, width) {
   const span = to - from;
   const want = Math.max(2, Math.floor(width / 110));
-  const steps = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440].map((m) => m * 60000);
-  const step = steps.find((s) => span / s <= want) || steps[steps.length - 1];
+  const step = timeStep(span, want);
   const out = [];
   for (let t = Math.ceil(from / step) * step; t <= to; t += step) out.push(t);
   return out;
@@ -463,8 +521,12 @@ function barPath(x, y, w, hgt, round) {
 function emptyNote(svg, w, hgt, text) {
   el("text", { x: w / 2, y: hgt / 2, "text-anchor": "middle", class: "empty" }, svg, text);
 }
-function tableView(container, head, rows) {
+const noScoresText = () => state.view.live ? "Waiting for scored trades…" : "No scored trades in this time range";
+// makeRows is a function because a hidden table isn't built: it can have thousands of rows.
+function tableView(container, head, makeRows) {
   container.replaceChildren();
+  if (!container.parentNode.classList.contains("as-table")) return;
+  const rows = makeRows();
   const t = h("table", {}, container);
   const tr = h("tr", {}, h("thead", {}, t));
   head.forEach((c, i) => h("th", i ? { class: "num" } : {}, tr, c));
@@ -487,13 +549,14 @@ function drawScatter(rows) {
   const m = { l: 38, r: 12, t: 12, b: 26 };
   svg.replaceChildren();
   svg.setAttribute("viewBox", `0 0 ${w} ${hgt}`);
-  const to = Date.now(), from = to - state.historyMs;
+  const { from, to } = viewRange();
+  svg._scale = { from, to, left: m.l, right: w - m.r, top: m.t, bottom: hgt - m.b, snap: 1000 };
   const x = (t) => m.l + (t - from) / (to - from) * (w - m.l - m.r);
   const y = (v) => m.t + (1 - v) * (hgt - m.t - m.b);
 
   gridY(svg, m, w, y, [0, 0.25, 0.5, 0.75, 1], (v) => v.toFixed(2));
   for (const t of timeTicks(from, to, w - m.l - m.r)) {
-    el("text", { x: x(t), y: hgt - 6, "text-anchor": "middle", class: "tick" }, svg, clockFmt.format(t));
+    el("text", { x: x(t), y: hgt - 6, "text-anchor": tickAnchor(x(t), w - m.r), class: "tick" }, svg, clock(t));
   }
 
   // Flag threshold reference line, over the grid and under the dots.
@@ -511,14 +574,14 @@ function drawScatter(rows) {
       el("circle", { cx: p.px, cy: p.py, r: 4.5, fill: "var(--surface)", stroke: color(p.r.direction), "stroke-width": 2 }, g);
     }
   }
-  if (!scored.length) emptyNote(svg, w, hgt / 1.1, "Waiting for scored trades…");
+  if (!scored.length) emptyNote(svg, w, hgt / 1.1, noScoresText());
 
   const hl = el("circle", { r: 7.5, fill: "none", stroke: "var(--ink)", "stroke-width": 1.5, visibility: "hidden" }, svg);
   svg._highlight = hl;
 
   // Table view twin.
   tableView($("scatter-table"), ["Time", "Direction", "Outcome", "Score"],
-    scored.slice().reverse().map((r) => [timeFmt.format(r.t), cap(r.direction), r.succeeded ? "Placed" : "Failed", fmtScore(r.score)]));
+    () => scored.slice().reverse().map((r) => [timeFmt.format(r.t), cap(r.direction), r.succeeded ? "Placed" : "Failed", fmtScore(r.score)]));
 }
 
 function scatterTooltip(p, cx, cy) {
@@ -544,6 +607,7 @@ function clearScatterHover() {
   hideTooltip();
 }
 $("scatter").addEventListener("pointermove", (ev) => {
+  if (brush && brush.moved) return;
   const svg = ev.currentTarget, box = svg.getBoundingClientRect();
   const mx = ev.clientX - box.left, my = ev.clientY - box.top;
   let best = null, bestD = 24 * 24;
@@ -637,23 +701,27 @@ function drawHistogram(rows) {
       el("text", { x: x - 4, y: m.t - 8, "text-anchor": "end", class: "ref-label" }, svg, `Flag ${fmtScore(state.threshold)}`);
     },
   });
-  if (!scored.length) emptyNote(svg, svg.clientWidth || 400, 270, "Waiting for scored trades…");
+  if (!scored.length) emptyNote(svg, svg.clientWidth || 400, 270, noScoresText());
   tableView($("hist-table"), ["Score range", "Buy", "Sell", "Total"],
-    buckets.map((b) => [b.label.replace("Score ", ""), nf.format(b.buy), nf.format(b.sell), nf.format(b.buy + b.sell)]));
+    () => buckets.map((b) => [b.label.replace("Score ", ""), nf.format(b.buy), nf.format(b.sell), nf.format(b.buy + b.sell)]));
 }
 
 function drawRate(rows) {
-  const minute = 60000;
-  const end = Math.floor(Date.now() / minute) * minute;
-  const start = end - Math.max(1, Math.round(state.historyMs / minute) - 1) * minute;
-  const n = Math.round((end - start) / minute) + 1;
+  const { from, to } = viewRange();
+  const step = timeStep(to - from, 60);
+  // A live window ends with the bar being filled now. A fixed one covers all of from..to.
+  const last = state.view.live ? Math.floor(to / step) : Math.ceil(to / step) - 1;
+  const first = state.view.live ? last - Math.max(1, Math.floor(liveMs() / step)) + 1 : Math.floor(from / step);
+  const start = first * step, n = last - first + 1, end = start + n * step;
   const buckets = Array.from({ length: n }, (_, i) => {
-    const t = start + i * minute;
-    return { t, buy: 0, sell: 0, failed: 0, flagged: 0, label: `${clockFmt.format(t)}–${clockFmt.format(t + minute)}` };
+    // The first and last bars of a fixed range can be cut short by it: say so in the label.
+    const t = start + i * step;
+    const a = state.view.live ? t : Math.max(t, from), z = state.view.live ? t + step : Math.min(t + step, to);
+    return { t, buy: 0, sell: 0, failed: 0, flagged: 0, label: `${clock(a)}–${clock(z)}` };
   });
   for (const r of rows) {
     if (!r.traded && r.score === null) continue;
-    const i = Math.floor((r.t - start) / minute);
+    const i = Math.floor((r.t - start) / step);
     if (i < 0 || i >= n) continue;
     const b = buckets[i];
     b[r.direction] += 1;
@@ -666,20 +734,22 @@ function drawRate(rows) {
       ttRow(t, null, "Flagged", nf.format(b.flagged));
     };
   }
+  const per = stepText(step);
+  $("rate-title").textContent = `Trades per ${per}`;
   const svg = $("rate");
   drawStacked(svg, buckets, {
     height: 170,
     capLabels: false,
     xLabels: (svg, m, w, hgt, slot) => {
-      for (const t of timeTicks(start, end + minute, w - m.l - m.r)) {
-        const i = (t - start) / minute;
-        if (i < 0 || i > n) continue;
-        el("text", { x: m.l + i * slot, y: hgt - 6, "text-anchor": "middle", class: "tick" }, svg, clockFmt.format(t));
+      svg._scale = { from: start, to: end, left: m.l, right: w - m.r, top: m.t, bottom: hgt - m.b, snap: step };
+      for (const t of timeTicks(start, end, w - m.l - m.r)) {
+        const i = (t - start) / step;
+        el("text", { x: m.l + i * slot, y: hgt - 6, "text-anchor": tickAnchor(m.l + i * slot, w - m.r), class: "tick" }, svg, clock(t));
       }
     },
   });
-  tableView($("rate-table"), ["Minute", "Buy", "Sell", "Failed", "Flagged"],
-    buckets.filter((b) => b.buy + b.sell).reverse().map((b) => [b.label, nf.format(b.buy), nf.format(b.sell), nf.format(b.failed), nf.format(b.flagged)]));
+  tableView($("rate-table"), ["Time", "Buy", "Sell", "Failed", "Flagged"],
+    () => buckets.filter((b) => b.buy + b.sell).reverse().map((b) => [b.label, nf.format(b.buy), nf.format(b.sell), nf.format(b.failed), nf.format(b.flagged)]));
 }
 
 // ---- Tiles --------------------------------------------------------------------------
@@ -692,7 +762,7 @@ function drawTiles(rows) {
   const failed = traded.filter((r) => !r.succeeded).length;
   const waiting = traded.filter((r) => r.score === null).length;
 
-  $("tile-trades-label").textContent = `Trades, ${windowText(state.historyMs)}`;
+  $("tile-trades-label").textContent = state.view.live ? `Trades, ${windowText(liveMs())}` : "Trades in this range";
   $("tile-trades").textContent = nf.format(traded.length);
   $("tile-trades-note").textContent = traded.length
     ? `${nf.format(buys)} buy · ${nf.format(traded.length - buys)} sell · ${nf.format(failed)} failed` : "None yet";
@@ -710,7 +780,7 @@ function drawTiles(rows) {
 
   if (scored.length) {
     const avg = scored.reduce((s, r) => s + r.score, 0) / scored.length;
-    const max = Math.max(...scored.map((r) => r.score));
+    const max = scored.reduce((s, r) => Math.max(s, r.score), 0);
     $("tile-avg").textContent = fmtScore(avg);
     $("tile-avg-note").textContent = `highest ${fmtScore(max)}`;
   } else {
@@ -725,9 +795,19 @@ function drawTiles(rows) {
   } else {
     $("tile-delay").textContent = "–";
   }
+}
 
-  $("trades-count").textContent = nf.format(traded.length);
-  $("scores-count").textContent = nf.format(scored.length);
+// Messages read from each topic, over all the history, whatever the time range on show.
+function drawCounts() {
+  const cutoff = Date.now() - state.historyMs;
+  let trades = 0, scores = 0;
+  for (const r of state.rows.values()) {
+    if (r.t < cutoff) continue;
+    if (r.traded) trades += 1;
+    if (r.score !== null) scores += 1;
+  }
+  $("trades-count").textContent = nf.format(trades);
+  $("scores-count").textContent = nf.format(scores);
 }
 
 // ---- Latest trades table ------------------------------------------------------------
@@ -736,6 +816,9 @@ function drawRecent(rows) {
   const body = $("recent");
   body.replaceChildren();
   const latest = rows.slice(-60).reverse();
+  $("recent-empty").textContent = !state.view.live ? "No trades in this time range."
+    : state.rows.size ? `No trades in the ${windowText(liveMs())}.`
+    : "No trades yet. Buy or sell something in EasyTrade and it shows up here within a second or two.";
   $("recent-empty").style.display = latest.length ? "none" : "block";
   for (const r of latest) {
     const tr = h("tr", {}, body);
@@ -776,20 +859,197 @@ function drawRecent(rows) {
       h("span", { class: "muted" }, flagCell, r.score === null ? "" : "–");
     }
   }
-  state.fresh.clear();
 }
+
+// ---- Time range ---------------------------------------------------------------------
+
+const MIN_RANGE = 5000;
+let rangeEdited = false; // From or To was typed in and not applied yet
+
+function setView(view) {
+  state.view = view;
+  rangeEdited = false;
+  scatterFocus = -1;
+  hideTooltip();
+  state.dirty = true;
+  render();
+}
+
+// Shows a fixed range, in whole seconds, kept inside the trades the page still has.
+function setFixed(from, to) {
+  const now = Math.ceil(Date.now() / 1000) * 1000;
+  // A fixed range on show keeps its trades, even those that have left the history.
+  const earliest = Math.floor(Math.min(now - state.historyMs, state.view.live ? Infinity : state.view.from) / 1000) * 1000;
+  let a = Math.floor(from / 1000) * 1000, z = Math.ceil(to / 1000) * 1000;
+  if (z - a < MIN_RANGE) { a = Math.floor((from + to - MIN_RANGE) / 2000) * 1000; z = a + MIN_RANGE; }
+  const span = Math.min(z - a, now - earliest);
+  // Slide the range back inside, rather than cutting it short.
+  a = Math.max(earliest, Math.min(a, now - span));
+  if (state.view.live) state.resumeMs = state.view.ms; // for Resume
+  setView({ live: false, from: a, to: a + span });
+}
+function shiftView(by) {
+  const { from, to } = viewRange(), d = Math.round((to - from) * by / 1000) * 1000; // whole seconds, so the length stays the same
+  setFixed(from + d, to + d);
+}
+function zoomOut() {
+  if (state.view.live) return;
+  const { from, to } = viewRange(), d = Math.floor((to - from) / 2000) * 1000;
+  setFixed(from - d, from - d + 2 * (to - from));
+}
+
+function presetLabel(ms) {
+  const min = Math.round(ms / 60000);
+  return min % 1440 === 0 ? `${min / 1440}d` : min % 60 === 0 ? `${min / 60}h` : `${min}m`;
+}
+function buildPresets() {
+  const box = $("presets");
+  box.replaceChildren();
+  const sizes = [1, 5, 15, 30, 60, 180, 360, 720, 1440, 4320].map((m) => m * 60000).filter((ms) => ms < state.historyMs);
+  for (const ms of [...sizes, null]) {
+    const label = presetLabel(ms || state.historyMs);
+    const b = h("button", { class: "toggle", type: "button", title: `Follow the ${windowText(ms || state.historyMs)}` }, box, label);
+    b._ms = ms;
+    b.addEventListener("click", () => setView({ live: true, ms }));
+  }
+}
+
+// A time as a datetime-local input writes it: local time, to the second.
+function toInput(ms) {
+  const d = new Date(ms), p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+function drawRange() {
+  const v = state.view, { from, to } = viewRange();
+  for (const b of $("presets").children) b.setAttribute("aria-pressed", String(v.live && b._ms === v.ms));
+  $("pause").textContent = v.live ? "Pause" : "Resume";
+  $("zoom-out").disabled = v.live;
+  $("later").disabled = v.live;
+  if (rangeEdited || $("range-form").contains(document.activeElement)) return;
+  $("range-from").value = toInput(from);
+  $("range-to").value = toInput(to);
+}
+function drawRangeStatus() {
+  if (rangeEdited) return; // keep any message about what was typed
+  const v = state.view, status = $("range-status");
+  status.className = "range-status";
+  let text;
+  if (v.live) {
+    text = `Following the ${windowText(liveMs())}. Drag across a chart to zoom in.`;
+  } else {
+    let newer = 0;
+    for (const r of state.rows.values()) if (r.t >= v.to) newer += 1;
+    text = `Paused on ${timeFmt.format(v.from)}–${timeFmt.format(v.to)} (${durationText(v.to - v.from)}).`
+      + (newer ? ` ${nf.format(newer)} newer ${newer === 1 ? "trade" : "trades"} after it.` : "");
+  }
+  if (status.textContent !== text) status.textContent = text;
+}
+function durationText(ms) {
+  const s = Math.round(ms / 1000), parts = [[Math.floor(s / 3600), "h"], [Math.floor(s / 60) % 60, "m"], [s % 60, "s"]];
+  return parts.filter(([n]) => n).map(([n, u]) => `${n}${u}`).join(" ");
+}
+
+$("pause").addEventListener("click", () => {
+  if (state.view.live) {
+    const { from, to } = viewRange();
+    setFixed(from, to);
+  } else {
+    setView({ live: true, ms: state.resumeMs || null });
+  }
+});
+$("earlier").addEventListener("click", () => shiftView(-0.5));
+$("later").addEventListener("click", () => shiftView(0.5));
+$("zoom-out").addEventListener("click", zoomOut);
+$("range-form").addEventListener("input", () => { rangeEdited = true; });
+$("range-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const from = new Date($("range-from").value).getTime(), to = new Date($("range-to").value).getTime();
+  const now = Date.now();
+  const problem = !(from < to) ? "Enter a From time that is before the To time."
+    : to <= now - state.historyMs || from >= now ? `That range has no trades: the page keeps the ${windowText(state.historyMs)}.` : "";
+  if (problem) {
+    rangeEdited = true;
+    $("range-status").className = "range-status error";
+    $("range-status").textContent = problem;
+    return;
+  }
+  document.activeElement.blur(); // so the inputs show the range that was applied
+  setFixed(Math.max(from, now - state.historyMs), Math.min(to, now));
+});
+
+// Drag across a time chart to zoom in on that range. Drawing waits until the drag ends.
+let brush = null;
+function endBrush() {
+  if (!brush) return;
+  if (brush.rect) brush.rect.remove();
+  brush = null;
+  hideTooltip();
+  schedule();
+}
+for (const svg of [$("scatter"), $("rate")]) {
+  svg.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0 || !ev.isPrimary || !svg._scale) return;
+    const px = ev.clientX - svg.getBoundingClientRect().left;
+    if (px < svg._scale.left || px > svg._scale.right) return;
+    brush = { svg, scale: svg._scale, start: px, moved: false };
+  });
+  svg.addEventListener("pointermove", (ev) => {
+    if (!brush || brush.svg !== svg) return;
+    const s = brush.scale;
+    const px = Math.max(s.left, Math.min(s.right, ev.clientX - svg.getBoundingClientRect().left));
+    if (!brush.moved) {
+      if (Math.abs(px - brush.start) < 5) return;
+      brush.moved = true;
+      svg.setPointerCapture(ev.pointerId);
+      clearScatterHover();
+      brush.rect = el("rect", { class: "brush", y: s.top, height: s.bottom - s.top }, svg);
+    }
+    const time = (p) => s.from + (p - s.left) / (s.right - s.left) * (s.to - s.from);
+    const x = (t) => s.left + (t - s.from) / (s.to - s.from) * (s.right - s.left);
+    // Whole bars on the bar chart, whole seconds on the scatter.
+    brush.from = Math.max(s.from, Math.floor(time(Math.min(px, brush.start)) / s.snap) * s.snap);
+    brush.to = Math.min(s.to, Math.ceil(time(Math.max(px, brush.start)) / s.snap) * s.snap);
+    brush.rect.setAttribute("x", x(brush.from));
+    brush.rect.setAttribute("width", Math.max(1, x(brush.to) - x(brush.from)));
+    showTooltip(ev.clientX, ev.clientY, (t) => {
+      h("div", { class: "tt-value" }, t, durationText(brush.to - brush.from) || "0s");
+      ttRow(t, null, `${timeFmt.format(brush.from)}–${timeFmt.format(brush.to)}`);
+    });
+  });
+  svg.addEventListener("pointerup", () => {
+    if (!brush || brush.svg !== svg) return;
+    const { moved, from, to } = brush;
+    endBrush();
+    if (!moved) return;
+    setFixed(from, to);
+  });
+  svg.addEventListener("pointercancel", endBrush);
+  svg.addEventListener("dblclick", zoomOut);
+}
+window.addEventListener("pointerup", endBrush);
+window.addEventListener("keydown", (ev) => { if (ev.key === "Escape") endBrush(); });
 
 // ---- Rendering and the live stream --------------------------------------------------
 
 let pending = false;
 function render() {
   pending = false;
+  if (brush) return; // endBrush schedules the drawing that was put off
+  drawCounts();
+  drawRange();
+  drawRangeStatus();
+  // A fixed range only changes when a trade inside it does. Leaving it alone otherwise
+  // keeps the tooltip and the scroll position steady while newer trades stream in.
+  if (!state.view.live && !state.dirty) { state.fresh.clear(); return; }
+  state.dirty = false;
   const rows = currentRows();
   drawTiles(rows);
   drawScatter(rows);
   drawHistogram(rows);
   drawRate(rows);
   drawRecent(rows);
+  state.fresh.clear();
 }
 function schedule() {
   if (pending) return;
@@ -836,7 +1096,11 @@ function applySnapshot(snap) {
   $("bootstrap").textContent = (snap.bootstrap || []).join(", ");
   $("threshold-text").textContent = fmtScore(snap.flagThreshold);
   $("window-text").textContent = windowText(state.historyMs);
-  state.rows = new Map();
+  buildPresets();
+  // A reconnect starts from fresh data, but keeps the trades of a fixed range on show.
+  const kept = state.view.live ? [] : [...state.rows].filter(([, r]) => inView(r));
+  state.rows = new Map(kept);
+  state.dirty = true;
   for (const r of snap.rows) state.rows.set(r.key, prepare(r));
   const last = snap.rows.length ? snap.rows[snap.rows.length - 1] : null;
   state.lastMessage = last ? Date.parse(last.scoredAt || last.tradeTime) : null;
@@ -851,6 +1115,7 @@ function applyRow(row) {
   if (row.traded && !(old && old.traded)) pulse("node-trades");
   if (row.score !== null && !(old && old.score !== null)) pulse("node-scores");
   state.rows.set(row.key, row);
+  if (inView(row)) state.dirty = true;
   state.lastMessage = Date.now();
   updatedText();
   schedule();
@@ -863,26 +1128,30 @@ function connect() {
   es.onerror = () => setConnection("down", "Reconnecting…");
 }
 
-for (const btn of document.querySelectorAll(".toggle")) {
+for (const btn of document.querySelectorAll(".toggle[data-chart]")) {
   btn.addEventListener("click", () => {
     const on = btn.getAttribute("aria-pressed") !== "true";
     btn.setAttribute("aria-pressed", String(on));
     btn.textContent = on ? "Chart" : "Table";
     $(btn.dataset.chart).classList.toggle("as-table", on);
+    state.dirty = true;
+    render();
   });
 }
 
-// Slide the time window along, and drop trades that have left it.
+// Slide the time window along, and drop trades that have left the history, except those of
+// a fixed range on show.
 setInterval(() => {
   const cutoff = Date.now() - state.historyMs;
-  for (const [k, r] of state.rows) if (r.t < cutoff) state.rows.delete(k);
+  for (const [k, r] of state.rows) if (r.t < cutoff && (state.view.live || !inView(r))) state.rows.delete(k);
   updatedText();
   schedule();
 }, 5000);
 
 let resizeTimer;
-window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 150); });
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { state.dirty = true; render(); }, 150); });
 
+buildPresets();
 render();
 connect();
 </script>
