@@ -1,0 +1,11 @@
+# Lists the Kafka Connect cluster in Confluent Control Center, which only shows the Connect
+# clusters named in its own settings. This is a patch for the existing ControlCenter
+# resource, so use it with "oc patch" as in README.md, not "oc apply".
+#
+# The patch replaces the whole list. If Control Center already lists other Connect
+# clusters, add them here too.
+spec:
+  dependencies:
+    connect:
+      - name: connect
+        url: http://connect.confluent.svc.cluster.local:8083

@@ -29,6 +29,7 @@ down trading, and it keeps its data when EasyTrade is reinstalled.
 | [`postgres.yaml`](postgres.yaml) | PostgreSQL 18 with a 10 GiB volume, its tables and its service, in the `easytrade-history` project |
 | [`connect.yaml`](connect.yaml) | A Kafka Connect worker with the JDBC connector, in the `confluent` project |
 | [`connectors.yaml`](connectors.yaml) | The two connectors, one per topic |
+| [`controlcenter-connect.yaml`](controlcenter-connect.yaml) | Nothing new: a patch that lists the Connect cluster in Control Center |
 
 ## Before you start
 
@@ -87,6 +88,18 @@ oc -n confluent get connector
 ```
 
 Both should show `RUNNING` and `3/3` tasks ready.
+
+**5. Show them in Control Center.** It only lists the Connect clusters named in its own
+settings, so add this one. Skip this step if you don't use Control Center.
+
+```bash
+oc -n confluent patch controlcenter controlcenter --type merge \
+  --patch-file fraud-detection/history/controlcenter-connect.yaml
+```
+
+Control Center restarts, which takes a few minutes; Kafka and the connectors keep running.
+The cluster then appears under **Connect**. The patch replaces Control Center's whole list of
+Connect clusters, so if it already has others, add them to the file first.
 
 ## Query the history
 
@@ -154,6 +167,16 @@ This is a demo setup: one PostgreSQL instance, on one volume, with no backups. F
 you can't afford to lose, add backups to storage outside the cluster.
 
 ## Remove it
+
+If you did step 5, first take the Connect cluster off Control Center's list. This clears the
+whole list, so if it has other clusters, edit the resource instead.
+
+```bash
+oc -n confluent patch controlcenter controlcenter --type merge \
+  -p '{"spec":{"dependencies":{"connect":null}}}'
+```
+
+Then delete everything:
 
 ```bash
 oc delete -f fraud-detection/history/connectors.yaml
